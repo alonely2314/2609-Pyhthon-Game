@@ -1,14 +1,24 @@
 import streamlit as st
 from streamlit_drawable_canvas import st_canvas
 from PIL import Image
+import time
+import random
 
 st.set_page_config(page_title="AI Sketch Game", layout="wide")
 
 LEVELS = {
-    1: {"name": "Slime King", "hp": 100, "image": "images/slime.png"},
-    2: {"name": "Shadow Knight", "hp": 150, "image": "images/kinght.png"},
-    3: {"name": "Ancient Dragon", "hp": 250, "image": "images/dragon.png"},
+    1: {"name": "Slime King", "hp": 100, "time": 60, "image": "images/slime.png"},
+    2: {"name": "Shadow Knight", "hp": 150, "time": 70, "image": "images/kinght.png"},
+    3: {"name": "Ancient Dragon", "hp": 250, "time": 90, "image": "images/dragon.png"},
 }
+
+
+# ==========================================
+# PLACEHOLDER AI FUNCTION (Teammates replace this)
+# ==========================================
+def calculate_damage(img, boss_name):
+    # Simulates AI returning a damage score between 20 and 50
+    return random.randint(20, 50)
 
 
 # ==========================================
@@ -23,6 +33,10 @@ def init_state():
         st.session_state.boss_hp = {lvl: data["hp"] for lvl, data in LEVELS.items()}
     if "draw_count" not in st.session_state:
         st.session_state.draw_count = 0
+    if "Start_time" not in st.session_state:
+        st.session_state.Start_time = time.time()
+    if "time_up" not in st.session_state:
+        st.session_state.time_up = False
 
 
 # ==========================================
@@ -53,6 +67,8 @@ def show_level_select():
                     st.session_state.level = lvl
                     st.session_state.boss_hp[lvl] = LEVELS[lvl]["hp"]
                     st.session_state.draw_count = 0
+                    st.session_state.Start_time = time.time()
+                    st.session_state.time_up = False
                     st.session_state.screen = "playing"
                     st.rerun()
 
@@ -65,9 +81,70 @@ def show_level_select():
 # ==========================================
 # SCREEN 3: PLAYING
 # ==========================================
+@st.dialog("Time's Up!")
+def show_time_up_popup(boss_name):
+    st.write(f"**{boss_name}** escaped! Better luck next time.")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("Try Again", type="primary", use_container_width=True):
+            lvl = st.session_state.level
+            st.session_state.boss_hp[lvl] = LEVELS[lvl]["hp"]
+            st.session_state.draw_count = 0
+            st.session_state.Start_time = time.time()
+            st.session_state.time_up = False
+            st.rerun()
+    with col2:
+        if st.button("Levels", use_container_width=True):
+            st.session_state.time_up = False
+            st.session_state.screen = "level_select"
+            st.rerun()
+
+
+@st.dialog("Victory!")
+def show_victory_popup(boss_name, draw_count, lvl):
+    st.balloons()
+    st.write(f"You defeated **{boss_name}** in **{draw_count}** drawings!")
+
+    next_lvl = lvl + 1
+    col1, col2 = st.columns(2)
+    with col1:
+        if next_lvl in LEVELS:
+            if st.button("Next Level →", type="primary", use_container_width=True):
+                st.session_state.level = next_lvl
+                st.session_state.boss_hp[next_lvl] = LEVELS[next_lvl]["hp"]
+                st.session_state.draw_count = 0
+                st.session_state.Start_time = time.time()
+                st.session_state.time_up = False
+                st.rerun()
+        else:
+            st.success("All levels cleared!")
+    with col2:
+        if st.button("Levels", use_container_width=True):
+            st.session_state.screen = "level_select"
+            st.rerun()
+
+
+@st.fragment(run_every=1)  # if dont use this your cooked , its like .sleep(1); isolated for only set_timer function insted of whole page
+def show_timer(limit_seconds, current_hp):
+    if current_hp <= 0:
+        return
+
+    elapsed = int(time.time() - st.session_state.Start_time)
+    remaining = max(0, limit_seconds - elapsed)
+
+    if remaining > 0:
+        st.metric("Time Left", f"{remaining}s")
+    else:
+        st.error("Time's Up! Boss escaped!")
+        if not st.session_state.time_up:
+            st.session_state.time_up = True
+            st.rerun(scope="app")
+
+
 def show_playing():
     lvl = st.session_state.level
-    boss = LEVELS[lvl]
+    boss = LEVELS[lvl]  # for clarity
 
     col_back, col_title = st.columns([1, 3])
     with col_back:
@@ -92,12 +169,16 @@ def show_playing():
             width=280,
             drawing_mode="freedraw",
             return_image_data=True,  # tells the canvas to send the actual pixels of your drawing back to Python (stored inside canvas_result.image_data).
-            key="canvas",
+            key=f"canvas_{st.session_state.Start_time}_{st.session_state.draw_count}",  # Changing the key clears the canvas after every attack or retry
         )
 
-        if st.button("Attack!", type="primary") and canvas_result.image_data is not None:
+        if st.button("Attack!", type="primary", disabled=st.session_state.time_up or st.session_state.boss_hp[lvl] == 0) and canvas_result.image_data is not None:
             img = Image.fromarray(canvas_result.image_data.astype("uint8"), "RGBA")
             st.session_state.draw_count += 1
+            damage = calculate_damage(img, boss["name"])
+            st.session_state.boss_hp[lvl] = max(0, st.session_state.boss_hp[lvl] - damage)
+            st.toast(f"Dealt {damage} damage!")
+            st.rerun()
 
     # The Boss
     with right_col:
@@ -109,9 +190,12 @@ def show_playing():
             hp_ratio = current_hp / boss["hp"]
             st.progress(hp_ratio, text=f"HP: {current_hp} / {boss['hp']}")
             st.write(f"Drawings used: **{st.session_state.draw_count}**")
+            show_timer(boss["time"], current_hp)
 
     if current_hp == 0:
-        st.success(f"You defeated {boss['name']} in {st.session_state.draw_count} drawings!")
+        show_victory_popup(boss["name"], st.session_state.draw_count, lvl)
+    elif st.session_state.time_up:
+        show_time_up_popup(boss["name"])
 
 
 # ==========================================
