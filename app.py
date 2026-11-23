@@ -126,7 +126,7 @@ def show_timer(limit_seconds, current_hp):
         return
 
     elapsed = int(time.time() - st.session_state.Start_time)
-    remaining = max(0, limit_seconds - elapsed)
+    remaining =  limit_seconds - elapsed
 
     if remaining > 0:
         st.metric("Time Left", f"{remaining}s")
@@ -187,7 +187,7 @@ def show_playing():
             st.progress(hp_ratio, text=f"HP: {current_hp} / {boss['hp']}")
             st.write(f"Drawings used: **{st.session_state.draw_count}**")
             show_timer(boss["time"], current_hp)
-
+    #
     if current_hp == 0:
         show_victory_popup(boss["name"], st.session_state.draw_count, lvl)
     elif st.session_state.time_up:
