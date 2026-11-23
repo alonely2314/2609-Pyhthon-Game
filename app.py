@@ -21,9 +21,9 @@ def calculate_damage(img, boss_name):
     return random.randint(20, 50)
 
 
-# ==========================================
-# STATE INITIALIZATION
-# ==========================================
+
+# STATE INITIALIZATION 
+
 def init_state():
     if "screen" not in st.session_state:
         st.session_state.screen = "home"
@@ -39,9 +39,19 @@ def init_state():
         st.session_state.time_up = False
 
 
-# ==========================================
+def start_level(lvl):# just to remove repation of the same block and read
+    st.session_state.level = lvl
+    st.session_state.boss_hp[lvl] = LEVELS[lvl]["hp"]
+    st.session_state.draw_count = 0
+    st.session_state.Start_time = time.time()
+    st.session_state.time_up = False
+    st.session_state.screen = "playing"
+    st.rerun()
+
+
+
 # SCREEN 1: HOME
-# ==========================================
+
 def show_home():
     st.title("AI Sketch Game")
 
@@ -52,9 +62,9 @@ def show_home():
             st.rerun()
 
 
-# ==========================================
+
 # SCREEN 2: LEVEL SELECT
-# ==========================================
+
 def show_level_select():
     st.title("Select a Level")
 
@@ -64,13 +74,7 @@ def show_level_select():
             with st.container(border=True):  # creates a box for the level
                 st.subheader(f"Level {lvl}")
                 if st.button("Start", key=f"lvl_{lvl}", use_container_width=True):  # Without key, Streamlit gets confused because it sees three identical "Start" buttons and throws a Duplicate Element ID error
-                    st.session_state.level = lvl
-                    st.session_state.boss_hp[lvl] = LEVELS[lvl]["hp"]
-                    st.session_state.draw_count = 0
-                    st.session_state.Start_time = time.time()
-                    st.session_state.time_up = False
-                    st.session_state.screen = "playing"
-                    st.rerun()
+                    start_level(lvl)
 
     st.divider()
     if st.button("← Back"):
@@ -78,9 +82,9 @@ def show_level_select():
         st.rerun()
 
 
-# ==========================================
+
 # SCREEN 3: PLAYING
-# ==========================================
+#
 @st.dialog("Time's Up!")
 def show_time_up_popup(boss_name):
     st.write(f"**{boss_name}** escaped! Better luck next time.")
@@ -88,43 +92,34 @@ def show_time_up_popup(boss_name):
     col1, col2 = st.columns(2)
     with col1:
         if st.button("Try Again", type="primary", use_container_width=True):
-            lvl = st.session_state.level
-            st.session_state.boss_hp[lvl] = LEVELS[lvl]["hp"]
-            st.session_state.draw_count = 0
-            st.session_state.Start_time = time.time()
-            st.session_state.time_up = False
-            st.rerun()
+            start_level(st.session_state.level)
     with col2:
         if st.button("Levels", use_container_width=True):
             st.session_state.time_up = False
             st.session_state.screen = "level_select"
             st.rerun()
+#
 
-
+#
 @st.dialog("Victory!")
 def show_victory_popup(boss_name, draw_count, lvl):
-    st.balloons()
-    st.write(f"You defeated **{boss_name}** in **{draw_count}** drawings!")
+    st.success(f"You defeated **{boss_name}** in **{draw_count}** drawings!", icon="⚔️")
 
     next_lvl = lvl + 1
     col1, col2 = st.columns(2)
     with col1:
         if next_lvl in LEVELS:
             if st.button("Next Level →", type="primary", use_container_width=True):
-                st.session_state.level = next_lvl
-                st.session_state.boss_hp[next_lvl] = LEVELS[next_lvl]["hp"]
-                st.session_state.draw_count = 0
-                st.session_state.Start_time = time.time()
-                st.session_state.time_up = False
-                st.rerun()
+                start_level(next_lvl)
         else:
-            st.success("All levels cleared!")
+            st.info("All levels cleared!", icon="🏆")
     with col2:
         if st.button("Levels", use_container_width=True):
             st.session_state.screen = "level_select"
             st.rerun()
+#
 
-
+#
 @st.fragment(run_every=1)  # if dont use this your cooked , its like .sleep(1); isolated for only set_timer function insted of whole page
 def show_timer(limit_seconds, current_hp):
     if current_hp <= 0:
@@ -140,8 +135,9 @@ def show_timer(limit_seconds, current_hp):
         if not st.session_state.time_up:
             st.session_state.time_up = True
             st.rerun(scope="app")
+#
 
-
+#
 def show_playing():
     lvl = st.session_state.level
     boss = LEVELS[lvl]  # for clarity
@@ -197,10 +193,10 @@ def show_playing():
     elif st.session_state.time_up:
         show_time_up_popup(boss["name"])
 
+#
 
-# ==========================================
-# MAIN APP ROUTER
-# ==========================================
+# MAIN 
+
 def main():
     init_state()
 
