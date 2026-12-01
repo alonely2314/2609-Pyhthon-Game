@@ -1,3 +1,8 @@
+# players HP,
+#boss attack
+# healing and defence
+
+
 import streamlit as st
 from streamlit_drawable_canvas import st_canvas
 from PIL import Image
@@ -13,9 +18,7 @@ LEVELS = {
 }
 
 
-# ==========================================
-# PLACEHOLDER AI FUNCTION (Teammates replace this)
-# ==========================================
+#test function
 def calculate_damage(img, boss_name):
     # Simulates AI returning a damage score between 20 and 50
     return random.randint(20, 50)
@@ -39,7 +42,7 @@ def init_state():
         st.session_state.time_up = False
 
 
-def start_level(lvl):# just to remove repation of the same block and read
+def start_level(lvl):# just to remove repation of the same block and improve readability
     st.session_state.level = lvl
     st.session_state.boss_hp[lvl] = LEVELS[lvl]["hp"]
     st.session_state.draw_count = 0
