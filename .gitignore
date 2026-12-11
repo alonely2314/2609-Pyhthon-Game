@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+data/cache/
+data/quickdraw/numpy_bitmap/
+models/weights/*
+!models/weights/.gitkeep
