@@ -1,0 +1,2 @@
+# Store normalized batch scripts in Git; check them out with Windows line endings.
+*.bat text eol=crlf

@@ -1,4 +1,7 @@
 .venv/
+.venv-train/
+.conda-tf210/
+training_runs/
 __pycache__/
 *.pyc
 .DS_Store

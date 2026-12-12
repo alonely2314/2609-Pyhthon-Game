@@ -1,24 +1,17 @@
-"""[Reserved interface] Plug your trained model into the game.
+"""你训练的模型接入游戏的地方。
 
-Steps:
-  1. Put the weights in models/weights/ (e.g. models/weights/doodle_cnn.pt)
-  2. Implement the 3 TODOs below
-  3. Once is_available() returns True, the game (settings.RECOGNIZER = "auto") switches to your model automatically
+训练：在显卡电脑上运行 tools/train_model.py（TensorFlow），会生成
+    models/weights/doodle_cnn.npz     游戏用的权重（纯 numpy 推理，游戏这边不需要装 TensorFlow）
+    models/weights/doodle_cnn.keras   完整的 Keras 模型（留着继续训练 / 分析用，游戏不读）
+把 doodle_cnn.npz 放到本机的 models/weights/ 里，settings.RECOGNIZER = "auto" 时游戏会自动改用这个模型。
 
-Input (pick one, all provided by Drawing):
-  drawing.to_bitmap(28)     -> np.ndarray (28, 28) uint8, white lines on black, same as numpy_bitmap/*.npy
-  drawing.to_quickdraw()    -> [[[x...], [y...]], ...] same as the "drawing" field in simplified/*.ndjson
-  drawing.strokes           -> raw strokes [(x, y, t ms), ...] (for RNN / stroke-order models)
-
-Output:
-  RecognitionResult(ranking=[(category, probability), ... highest first], similarity={category: 0~1})
-  similarity is optional (probability is used instead). Similarity drives the "Likeness" bonus, see game/drawing/quality.py.
-
-Category names = Quick, Draw! categories (self.categories); the full list is ALL_CATEGORIES in game/recognition/__init__.py:
-  card categories (game/data/cards.py) + relic categories (game/data/relics.py)
+输入：drawing.to_bitmap(28)，和 data/quickdraw/numpy_bitmap/*.npy 的一行同格式（黑底白线，居中）。
+输出：ranking = 在 candidates（手牌类别）里做 softmax 的概率；
+      similarity = 特征与该类别中心的余弦相似度，用留出数据校准到 0~1（决定“形似”加成，见 game/drawing/quality.py）。
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -26,7 +19,7 @@ import numpy as np
 
 from game.recognition.base import Drawing, RecognitionResult, Recognizer
 
-WEIGHTS = Path(__file__).parent / "weights" / "doodle_cnn.pt"     # TODO 1: change to your weights file
+WEIGHTS = Path(__file__).parent / "weights" / "doodle_cnn.npz"
 
 
 class MyModelRecognizer(Recognizer):
@@ -34,20 +27,29 @@ class MyModelRecognizer(Recognizer):
 
     @classmethod
     def is_available(cls) -> bool:
-        return False   # TODO 2: change to `return WEIGHTS.exists()` once implemented
+        return WEIGHTS.exists()
 
     def __init__(self, categories: Sequence[str]):
-        super().__init__(categories)
-        # TODO 3a: load the model, e.g.
-        #   import torch
-        #   self.net = torch.jit.load(str(WEIGHTS)).eval()
-        # category names in the model's output order
-        self.net = None
+        sys.path.insert(0, str(Path(__file__).parent))
+        from numpy_cnn import NumpyCNN
+        self.net = NumpyCNN(WEIGHTS)
+        super().__init__(self.net.categories)          # 模型输出的类别顺序
+        missing = sorted(set(categories) - set(self.net.categories))
+        if missing:
+            print(f"[my_model] 警告：模型没有训练这些类别，游戏里画它们会认不出来：{missing}\n"
+                  f"           在显卡电脑上重新运行 tools/train_model.py 即可（会自动包含所有类别）")
 
     def predict(self, drawing: Drawing, candidates: Optional[Sequence[str]] = None) -> RecognitionResult:
-        x = drawing.to_bitmap(28).astype(np.float32) / 255.0          # (28, 28), 0~1
-        # TODO 3b: probs = self.net(x[None, None]) -> probability per category
-        probs = {c: 1.0 / len(self.categories) for c in self.categories}
-        if candidates:
-            probs = {c: probs.get(c, 0.0) for c in candidates}
-        return RecognitionResult(self.softmax_ranking(probs))
+        if drawing.is_empty:
+            return RecognitionResult([], {})
+        x = drawing.to_bitmap(28).astype(np.float32)[None] / 255.0
+        logits, emb = self.net.forward(x)
+        sims = self.net.similarity(emb)[0]
+        idx = [i for i, c in enumerate(self.categories) if not candidates or c in candidates]
+        if not idx:
+            return RecognitionResult([], {})
+        z = logits[0, idx]
+        p = np.exp(z - z.max())
+        p /= p.sum()
+        ranking = sorted(((self.categories[i], float(pi)) for i, pi in zip(idx, p)), key=lambda kv: -kv[1])
+        return RecognitionResult(ranking, {self.categories[i]: float(sims[i]) for i in idx})
