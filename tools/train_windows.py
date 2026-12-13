@@ -219,8 +219,9 @@ def evaluate_and_export(keras, run, data, state, batch_size):
 def train(a, run, data):
     import tensorflow as tf
     keras = tf.keras
-    if tf.__version__.split(".")[:2] != ["2", "10"]:
-        raise ValueError("This entry point requires TensorFlow 2.10.x. Use the .conda-tf210 environment from setup_training_windows.bat.")
+    tf_version = tuple(int(part) for part in tf.__version__.split(".")[:2])
+    if tf_version < (2, 10):
+        raise ValueError("This entry point requires TensorFlow 2.10 or newer.")
     if a.device == "cpu":
         tf.config.set_visible_devices([], "GPU")
     gpus = tf.config.get_visible_devices("GPU")
@@ -326,10 +327,14 @@ def train(a, run, data):
     model.summary()
     train_batches = Batches("train", a.batch, True, state["completed_epochs"])
     if state["completed_epochs"] < a.epochs and state["wait"] < a.patience:
+        fit_options = {}
+        # Keras 3 removed the Sequence worker arguments; older tf.keras still accepts them.
+        if int(keras.__version__.split(".")[0]) < 3:
+            fit_options.update(workers=1, use_multiprocessing=False, max_queue_size=2)
         model.fit(train_batches, validation_data=Batches("val", a.eval_batch), shuffle=False,
                   initial_epoch=state["completed_epochs"], epochs=a.epochs, verbose=2,
-                  workers=1, use_multiprocessing=False, max_queue_size=2,
-                  callbacks=[SaveEpoch(), keras.callbacks.TensorBoard(log_dir=str(run / "tensorboard"))])
+                  callbacks=[SaveEpoch(), keras.callbacks.TensorBoard(log_dir=str(run / "tensorboard"))],
+                  **fit_options)
     write_json(run / "progress.json", dict(status="evaluating_and_exporting", completed_epochs=state["completed_epochs"]))
     meta = evaluate_and_export(keras, run, data, state, a.eval_batch)
     write_json(run / "progress.json", dict(status="complete", **meta))
