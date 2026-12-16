@@ -8,6 +8,7 @@ import pygame
 from PIL import Image
 
 from config import settings
+from game.data.cards import CARDS
 from game.drawing.reference import get_reference
 from game.render import backgrounds, card_view, characters, doodle, icons
 from game.render.sketch import paper_image, pil_to_surface
@@ -54,7 +55,7 @@ class Assets:
     # ---------------------------------------------------------- cards
     def card(self, card_id: str, w: int = 130) -> pygame.Surface:
         return self._get(("card", card_id, w), lambda: pil_to_surface(
-            _disk(f"card:{card_id}:{w}", lambda: card_view.card_image(card_id, w))))
+            _disk(f"card:{card_id}:{w}:{CARDS[card_id].desc}", lambda: card_view.card_image(card_id, w))))
 
     def card_back(self, w: int = 60) -> pygame.Surface:
         return self._get(("card_back", w), lambda: pil_to_surface(card_view.card_back(w)))

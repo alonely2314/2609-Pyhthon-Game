@@ -1,4 +1,4 @@
-"""TensorFlow 2.10 native Windows GPU training; reuse the game's CNN/export.
+"""Train the game's CNN with TensorFlow on native Windows or WSL2.
 
 API references (project-specific orchestration, not a copied training example):
 https://www.tensorflow.org/install/pip
@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -29,9 +31,8 @@ sys.path.insert(0, str(ROOT / "models"))
 import numpy as np
 
 from config import settings
-from game.data.cards import cards_of
-from game.recognition import ALL_CATEGORIES
-from tools.train_model import BLOCKS, EMBED, build_model, export_npz
+from game.recognition import ALL_CATEGORIES, QUICKDRAW_CATEGORIES, SCRIBBLE
+from tools.train_model import BLOCKS, EMBED, build_model, export_npz, load_bitmaps, role_accuracy, sample_indices
 
 
 def write_json(path, value):
@@ -54,7 +55,13 @@ class Tee:
 
     def flush(self):
         self.console.flush()
-        self.log.flush()
+        if not self.log.closed:
+            self.log.flush()
+
+    def close(self):
+        # TensorFlow's logging handler can close this wrapper at interpreter exit.
+        # The console and log are owned by the caller.
+        self.flush()
 
     def isatty(self):
         return False
@@ -62,23 +69,20 @@ class Tee:
 
 class BitmapData:
     """Memory-map images; hold only sample indices and the current batches in RAM."""
-    def __init__(self, directory, categories, train, val, test, seed):
+    def __init__(self, directory, categories, train, val, test, seed, *, schema=3):
+        if schema not in (2, 3):
+            raise ValueError(f"Unsupported training schema: {schema}")
+        self.schema = schema
+        seen = set() if schema >= 3 else None
         self.categories = list(categories)
         self.arrays = []
         self.source_shapes = []
         parts = {k: [] for k in ("train", "val", "test")}
         rng = np.random.default_rng(seed)
         for label, category in enumerate(categories):
-            path = Path(directory) / (category + ".npy")
-            if not path.exists():
-                raise ValueError(f"Missing bitmap: {path}. Copy/download the full numpy_bitmap dataset first.")
-            arr = np.load(path, mmap_mode="r", allow_pickle=False)
-            if arr.dtype != np.uint8 or arr.ndim != 2 or arr.shape[1] != 784:
-                raise ValueError(f"{path}: expected uint8 (N, 784), got {arr.dtype} {arr.shape}")
             required = train + val + test
-            if len(arr) < required:
-                raise ValueError(f"{category}: need {required} images, only {len(arr)} available; reduce --per-class.")
-            indices = rng.choice(len(arr), required, replace=False)
+            arr = load_bitmaps(directory, category, required)
+            indices = sample_indices(arr, category, required, rng, seen)
             for key, rows in (("train", indices[:train]), ("val", indices[train:train + val]),
                               ("test", indices[train + val:])):
                 parts[key].append(np.column_stack((np.full(len(rows), label, np.int32), rows)).astype(np.int32))
@@ -128,10 +132,13 @@ def arguments(argv=None):
 
 
 def training_config(a, data):
-    return dict(schema=2, categories=data.categories, source_shapes=data.source_shapes,
+    config = dict(schema=data.schema, categories=data.categories, source_shapes=data.source_shapes,
                 architecture={"conv_blocks": [list(block) for block in BLOCKS], "embedding": EMBED},
                 **{key: getattr(a, key) for key in ("per_class", "val", "test", "seed", "batch",
                                                    "epochs", "lr", "patience", "mixed_precision")})
+    if SCRIBBLE in data.categories:
+        config["scribble_sha256"] = hashlib.sha256(data.arrays[data.categories.index(SCRIBBLE)]).hexdigest()
+    return config
 
 
 def validate_resume(old, current):
@@ -139,6 +146,53 @@ def validate_resume(old, current):
     if changed:
         raise ValueError("Resume configuration changed: " + ", ".join(changed)
                          + ". Restore the original options or start a new run.")
+
+
+def prepare_data(a):
+    schema = 3
+    categories = ALL_CATEGORIES
+    if a.resume:
+        config = json.loads((a.resume / "run_config.json").read_text(encoding="utf-8"))
+        schema = config["schema"]
+        if schema == 2 and config["categories"] == QUICKDRAW_CATEGORIES:
+            categories = QUICKDRAW_CATEGORIES  # Preserve pre-scribble output dimensions and labels.
+    data = BitmapData(a.data_dir, categories, a.per_class, a.val, a.test, a.seed, schema=schema)
+    if a.resume:
+        validate_resume(config, training_config(a, data))
+        with np.load(a.resume / "split_indices.npz", allow_pickle=False) as saved:
+            for key, rows in data.splits.items():
+                if not np.array_equal(rows, saved[key]):
+                    raise ValueError("Dataset split changed; do not resume on different data/sampling code.")
+    return data
+
+
+def compile_model(keras, model, a, steps):
+    optimizer = keras.optimizers.Adam(keras.optimizers.schedules.CosineDecay(a.lr, steps, alpha=0.02))
+    model.compile(optimizer=optimizer,
+                  loss=keras.losses.CategoricalCrossentropy(from_logits=True, label_smoothing=0.05),
+                  metrics=["accuracy"])
+
+
+def restore_legacy_optimizer(model, path):
+    """Keras 3's legacy HDF5 loader builds Adam against an empty variable list."""
+    import h5py
+    opt = model.optimizer
+    opt.build(model.trainable_variables)
+    with h5py.File(path, "r") as source:
+        group = source.get("optimizer_weights")
+        if group is None or list(group.attrs.get("weight_names", ())) != [v.path for v in opt.variables]:
+            raise ValueError(f"Cannot restore optimizer from {path}. Use the original training environment "
+                             "or start a new run. Optimizer state will not be reset.")
+        opt.set_weights([group[v.path][()] for v in opt.variables])
+
+
+def save_checkpoint(model, run, epoch, modern):
+    suffix = ".keras" if modern else ".h5"
+    checkpoint = f"checkpoints/epoch-{epoch:04d}{suffix}"
+    temp = run / "checkpoints" / f".epoch-{epoch:04d}.tmp{suffix}"
+    model.save(str(temp))
+    os.replace(temp, run / checkpoint)
+    return checkpoint
 
 
 def evaluate_and_export(keras, run, data, state, batch_size):
@@ -165,13 +219,7 @@ def evaluate_and_export(keras, run, data, state, batch_size):
     matrix = np.zeros((count, count), dtype=np.int64)
     np.add.at(matrix, (y, pred), 1)
     per_class = {cat: float((pred[y == i] == i).mean()) for i, cat in enumerate(data.categories)}
-    in_game = {}
-    for owner in ("hunter", "mage"):
-        names = {card.category for card in cards_of(owner)}
-        ids = np.array([i for i, cat in enumerate(data.categories) if cat in names])
-        mask = np.isin(y, ids)
-        if len(ids) and mask.any():
-            in_game[owner] = float((ids[logits[mask][:, ids].argmax(1)] == y[mask]).mean())
+    in_game = role_accuracy(data.categories, logits, y)
 
     features = predict_split(embed, "val")
     features /= np.maximum(np.linalg.norm(features, axis=1, keepdims=True), 1e-9)
@@ -205,6 +253,9 @@ def evaluate_and_export(keras, run, data, state, batch_size):
     report = dict(meta, category_names=data.categories, per_class=per_class, confusion_matrix=matrix.tolist(),
                   numpy_max_diff=diff, numpy_agree=agree, export_verified=bool(verified),
                   history=state["history"], validation_note="Calibration uses validation data; test data only evaluates.")
+    if SCRIBBLE in data.categories:
+        sid = data.categories.index(SCRIBBLE)
+        report["scribble_false_rejection_rate"] = float((pred[y != sid] == sid).mean())
     write_json(export_dir / "train_report.json", report)
     if not verified:
         raise RuntimeError(f"NumPy export check failed: diff={diff}, agreement={agree}. See {export_dir}; candidate not published.")
@@ -238,6 +289,8 @@ def train(a, run, data):
     print(f"TensorFlow {tf.__version__}; GPU={gpus}; precision={'mixed_float16' if mixed else 'float32'}")
     cfg = training_config(a, data)
     import keras as keras_package
+    modern = int(keras_package.__version__.split(".")[0]) >= 3
+    steps = math.ceil(len(data.splits["train"]) / a.batch) * a.epochs
     cfg.update(tensorflow=tf.__version__, keras=keras_package.__version__, effective_mixed=mixed)
     state_path = run / "state.json"
     if a.resume:
@@ -245,23 +298,11 @@ def train(a, run, data):
         if not state_path.exists():
             raise ValueError("No completed epoch checkpoint. Start a new run without --resume.")
         state = json.loads(state_path.read_text(encoding="utf-8"))
-        model = keras.models.load_model(run / state["last_checkpoint"])
     else:
         write_json(run / "run_config.json", cfg)
         np.savez_compressed(run / "split_indices.npz", **data.splits)
-        model, _ = build_model(keras, len(data.categories), mixed)
-        steps = math.ceil(len(data.splits["train"]) / a.batch) * a.epochs
-        optimizer = keras.optimizers.Adam(keras.optimizers.schedules.CosineDecay(a.lr, steps, alpha=0.02))
-        model.compile(optimizer=optimizer,
-                      loss=keras.losses.CategoricalCrossentropy(from_logits=True, label_smoothing=0.05),
-                      metrics=["accuracy"])
         state = dict(completed_epochs=0, best_val_accuracy=-1.0, best_epoch=0, wait=0,
                      history=[], tensorflow=tf.__version__)
-    if a.resume:
-        with np.load(run / "split_indices.npz", allow_pickle=False) as saved:
-            for key in data.splits:
-                if not np.array_equal(data.splits[key], saved[key]):
-                    raise ValueError("Dataset split changed; do not resume on different data/sampling code.")
 
     # TF 2.10 uses Sequence. Configure workers on fit(), not the constructor.
     # https://www.tensorflow.org/versions/r2.10/api_docs/python/tf/keras/utils/Sequence
@@ -303,10 +344,7 @@ def train(a, run, data):
             if not all(math.isfinite(value) for value in metrics.values()):
                 raise RuntimeError("Non-finite training metrics; previous epoch checkpoint is preserved.")
             improved = metrics["val_accuracy"] > state["best_val_accuracy"]
-            checkpoint = f"checkpoints/epoch-{epoch + 1:04d}.h5"
-            temp = run / "checkpoints" / f".epoch-{epoch + 1:04d}.tmp.h5"
-            self.model.save(str(temp), save_format="h5", include_optimizer=True)
-            os.replace(temp, run / checkpoint)
+            checkpoint = save_checkpoint(self.model, run, epoch + 1, modern)
             state.update(completed_epochs=epoch + 1, last_checkpoint=checkpoint,
                          wait=0 if improved else state["wait"] + 1)
             if improved:
@@ -324,18 +362,33 @@ def train(a, run, data):
                 print(f"Early stopping: validation accuracy has not improved for {a.patience} epochs.")
                 self.model.stop_training = True
 
-    model.summary()
-    train_batches = Batches("train", a.batch, True, state["completed_epochs"])
     if state["completed_epochs"] < a.epochs and state["wait"] < a.patience:
+        if a.resume:
+            path = run / state["last_checkpoint"]
+            if modern and path.suffix == ".h5":
+                model = keras.models.load_model(path, compile=False)
+                compile_model(keras, model, a, steps)
+                restore_legacy_optimizer(model, path)
+            else:
+                model = keras.models.load_model(path)
+            if not getattr(model, "optimizer", None) or int(model.optimizer.iterations.numpy()) == 0:
+                raise ValueError(f"Missing optimizer state in {path}; refusing to restart the schedule.")
+        else:
+            model, _ = build_model(keras, len(data.categories), mixed)
+            compile_model(keras, model, a, steps)
+        model.summary()
+        train_batches = Batches("train", a.batch, True, state["completed_epochs"])
         fit_options = {}
         # Keras 3 removed the Sequence worker arguments; older tf.keras still accepts them.
-        if int(keras.__version__.split(".")[0]) < 3:
+        if not modern:
             fit_options.update(workers=1, use_multiprocessing=False, max_queue_size=2)
         model.fit(train_batches, validation_data=Batches("val", a.eval_batch), shuffle=False,
                   initial_epoch=state["completed_epochs"], epochs=a.epochs, verbose=2,
                   callbacks=[SaveEpoch(), keras.callbacks.TensorBoard(log_dir=str(run / "tensorboard"))],
                   **fit_options)
     write_json(run / "progress.json", dict(status="evaluating_and_exporting", completed_epochs=state["completed_epochs"]))
+    # Compare NumPy with float32 operations, avoiding reduced-precision TF32 on NVIDIA GPUs.
+    tf.config.experimental.enable_tensor_float_32_execution(False)
     meta = evaluate_and_export(keras, run, data, state, a.eval_batch)
     write_json(run / "progress.json", dict(status="complete", **meta))
 
@@ -346,9 +399,18 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     if a.check_data:
-        data = BitmapData(a.data_dir, ALL_CATEGORIES, a.per_class, a.val, a.test, a.seed)
+        data = prepare_data(a)
         print("Data check passed:", {key: len(value) for key, value in data.splits.items()})
         return 0
+    if importlib.util.find_spec("tensorflow") is None:
+        print(f"TensorFlow is missing from {sys.executable} (Python {platform.python_version()}).",
+              file=sys.stderr)
+        if sys.platform == "win32":
+            print(r"From the project folder, run .\train_wsl.bat for WSL2 (Ubuntu-24.04, ~/tf-gpu) "
+                  r"or .\train_windows.bat for native Windows (.conda-tf210).", file=sys.stderr)
+        else:
+            print("Run this script with a TensorFlow environment. See WINDOWS_TRAINING.md.", file=sys.stderr)
+        return 1
     run = a.resume.resolve() if a.resume else a.runs_dir.resolve() / time.strftime("%Y%m%d-%H%M%S")
     if a.resume and not (run / "run_config.json").exists():
         raise ValueError(f"Not a training run directory: {run}")
@@ -359,7 +421,7 @@ def main(argv=None):
         sys.stdout, sys.stderr = Tee(original_out, log), Tee(original_err, log)
         try:
             print(f"Run directory: {run}\nPython {platform.python_version()}; OS {platform.platform()}")
-            data = BitmapData(a.data_dir, ALL_CATEGORIES, a.per_class, a.val, a.test, a.seed)
+            data = prepare_data(a)
             train(a, run, data)
             return 0
         except KeyboardInterrupt:

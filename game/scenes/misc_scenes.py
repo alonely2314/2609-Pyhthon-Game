@@ -96,6 +96,9 @@ class RewardScene(NodeScene):
                            None: f"You left the {rel.name} behind."}[got]
 
     def handle(self, ev) -> bool:
+        if self.relic and not self.offered:
+            # Wait for the pending offer before accepting a card or skipping rewards.
+            return True
         if super().handle(ev):
             return True
         if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
@@ -166,7 +169,7 @@ class RelicOffer(Scene):
         who = {"hunter": "Hunter relic", "mage": "Mage relic"}.get(rel.owner, "Relic")
         draw_text(surf, f"{who}  ·  draw: {rel.category}", (x, r.y + 146), 17, settings.INK_SOFT)
         draw_text(surf, wrap(rel.desc, 20, 300, title=True), (x, r.y + 180), 20, settings.RED_DARK, title=True)
-        draw_text(surf, "Draw it to claim it: you need grade A or S, and you only get one try.",
+        draw_text(surf, "Match the relic and earn A or S. You get one try.",
                   (r.centerx, r.bottom - 112), 17, settings.INK, "center")
         self.draw_buttons(surf)
 
@@ -224,25 +227,29 @@ class ShopScene(NodeScene):
 
     def remove(self):
         from game.scenes.overlays import DeckOverlay
-        if self.state["removed"] or self.run.gold < B.SHOP_REMOVE_PRICE:
-            self.note = "Not enough gold" if self.run.gold < B.SHOP_REMOVE_PRICE else "Only one removal per floor"
+        self.note = "Only one removal per floor" if self.state["removed"] else self.run.removal_error(B.SHOP_REMOVE_PRICE)
+        if self.note:
             return
 
         def pick(cid):
-            self.run.gold -= B.SHOP_REMOVE_PRICE
-            self.run.remove_card(cid)
-            self.state["removed"] = True
-            self.note = f"Removed {CARDS[cid].name}"
+            if not self.state["removed"] and self.run.remove_card(cid, B.SHOP_REMOVE_PRICE):
+                self.state["removed"] = True
+                self.note = f"Removed {CARDS[cid].name}"
+            else:
+                self.note = "No card removed."
         self.app.push(DeckOverlay(self.app, "remove", pick))
 
     def heal(self):
         if self.state["healed"] or self.run.gold < B.SHOP_POTION_PRICE:
             self.note = "Not enough gold" if self.run.gold < B.SHOP_POTION_PRICE else "Only one potion per floor"
             return
+        healed = self.run.heal(B.SHOP_POTION_HEAL)
+        if not healed:
+            self.note = "Already at full HP."
+            return
         self.run.gold -= B.SHOP_POTION_PRICE
-        self.run.heal(B.SHOP_POTION_HEAL)
         self.state["healed"] = True
-        self.note = "You drink the potion."
+        self.note = f"Healed {healed} HP."
 
     def handle(self, ev) -> bool:
         if super().handle(ev):
@@ -364,6 +371,8 @@ class EventScene(NodeScene):
     def choose(self, effect, arg):
         text, follow = self.run.apply_event(effect, arg)
         self.result = text
+        if effect == "remove_card" and not follow:
+            return  # Keep the other options available when removal isn't possible.
         if follow == "fight":
             from game.scenes.battle_scene import BattleScene
             self.buttons = [Button((PANEL.centerx - 90, PANEL.bottom - 90, 180, 54), "Fight!",
@@ -371,11 +380,19 @@ class EventScene(NodeScene):
             return
         if follow == "remove_card":
             from game.scenes.overlays import DeckOverlay
+            self.result = ""  # Closing the overlay leaves this event unresolved.
 
             def pick(cid):
-                self.run.remove_card(cid)
-                self.result = f"The painter erased your {CARDS[cid].name}."
+                if self.run.remove_card(cid, arg):
+                    self.result = f"The painter erased your {CARDS[cid].name}."
+                    self.show_continue()
+                else:
+                    self.result = "No card removed."
             self.app.push(DeckOverlay(self.app, "remove", pick))
+            return
+        self.show_continue()
+
+    def show_continue(self):
         self.buttons = [Button((PANEL.centerx - 90, PANEL.bottom - 90, 180, 54), "Continue", self.app.goto_map, "gold", 22,
                                pygame.K_RETURN)]
 

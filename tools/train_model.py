@@ -5,7 +5,7 @@
     python tools/train_model.py --quick              # 冒烟测试：每类 2000 张、1 轮，确认环境没问题
 
 数据：data/quickdraw/numpy_bitmap/{类别}.npy（python tools/download_quickdraw.py --bitmaps 下载）
-类别：game/recognition/__init__.py 的 ALL_CATEGORIES（全部卡牌 + 遗物），以后加了新卡重新跑一遍即可。
+类别：game/recognition/__init__.py 的 ALL_CATEGORIES（全部卡牌 + 遗物 + 随机涂鸦）。
 
 模型（约 16 万参数，28x28 灰度输入）：
     [数据增强：随机旋转 / 平移 / 缩放，只在训练时生效]
@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -36,7 +37,8 @@ sys.path.insert(0, str(ROOT / "models"))
 
 from config import settings                                   # noqa: E402
 from game.data.cards import cards_of                          # noqa: E402
-from game.recognition import ALL_CATEGORIES                   # noqa: E402
+from game.recognition import ALL_CATEGORIES, SCRIBBLE         # noqa: E402
+from game.recognition.scribbles import make_scribbles         # noqa: E402
 
 BLOCKS = ((32, 32), (64, 64), (128,))      # 每组卷积的通道数；每组之后 2x2 池化（最后一组除外）
 EMBED = 128                                # 特征向量维度（相似度用）
@@ -44,25 +46,61 @@ OUT = settings.MODELS / "weights"
 
 
 # ================================================================ 数据
+def load_bitmaps(directory, category, count):
+    path = Path(directory) / f"{category}.npy"
+    if category == SCRIBBLE and not path.exists():
+        return make_scribbles(count)
+    if not path.exists():
+        raise ValueError(f"Missing bitmap: {path}. Copy/download the full numpy_bitmap dataset first.")
+    arr = np.load(path, mmap_mode="r", allow_pickle=False)
+    if arr.dtype != np.uint8 or arr.ndim != 2 or arr.shape[1] != 784:
+        raise ValueError(f"{path}: expected uint8 (N, 784), got {arr.dtype} {arr.shape}")
+    if category == SCRIBBLE and len(arr) < count:
+        return make_scribbles(count)
+    if len(arr) < count:
+        raise ValueError(f"{category}: need {count} images, only {len(arr)} available; reduce --per-class.")
+    return arr
+
+
+def sample_indices(arr, category, count, rng, seen):
+    """Share pixel fingerprints across all classes and splits. None reproduces schema 2."""
+    indices = rng.choice(len(arr), count, replace=False)
+    if seen is None:
+        return indices
+    spares = None
+    for pos, index in enumerate(indices):
+        while True:
+            digest = hashlib.blake2b(arr[index], digest_size=16).digest()
+            if digest not in seen:
+                seen.add(digest)
+                indices[pos] = index
+                break
+            if spares is None:
+                unused = np.ones(len(arr), dtype=bool)
+                unused[indices] = False
+                spares = iter(rng.permutation(np.flatnonzero(unused)))
+            index = next(spares, None)
+            if index is None:
+                raise ValueError(f"{category}: need {count} unique images; reduce --per-class.")
+    return indices
+
+
 def load_data(cats, n_train, n_val, n_test, seed=0):
     """每个类别随机抽 n_train + n_val + n_test 张，互不重叠。返回 uint8 (N, 28, 28) 和标签。"""
     rng = np.random.default_rng(seed)
+    seen = set()
     parts = {"train": ([], []), "val": ([], []), "test": ([], [])}
     for ci, c in enumerate(cats):
-        path = settings.QD_BITMAPS / f"{c}.npy"
-        if not path.exists():
-            sys.exit(f"缺少 {path}\n先运行：python tools/download_quickdraw.py --bitmaps")
-        arr = np.load(path, mmap_mode="r")
-        need = min(n_train + n_val + n_test, len(arr))
-        idx = np.sort(rng.choice(len(arr), size=need, replace=False))   # 排序后读 memmap 更快
-        data = np.asarray(arr[idx], dtype=np.uint8).reshape(-1, 28, 28)
-        data = data[rng.permutation(len(data))]
-        nv, nt = min(n_val, need // 10), min(n_test, need // 10)
-        splits = {"val": data[:nv], "test": data[nv:nv + nt], "train": data[nv + nt:]}
+        need = n_train + n_val + n_test
+        arr = load_bitmaps(settings.QD_BITMAPS, c, need)
+        idx = sample_indices(arr, c, need, rng, seen)
+        data = arr[idx].reshape(-1, 28, 28)
+        splits = {"train": data[:n_train], "val": data[n_train:n_train + n_val], "test": data[n_train + n_val:]}
         for k, v in splits.items():
             parts[k][0].append(v)
             parts[k][1].append(np.full(len(v), ci, dtype=np.int32))
-        print(f"  {c:<12} {len(arr):>7} 张可用  ->  训练 {len(splits['train'])}  验证 {nv}  测试 {nt}")
+        print(f"  {c:<12} {len(arr):>7} 张可用  ->  训练 {n_train}  验证 {n_val}  测试 {n_test}")
+    del seen
     out = {}
     for k, (xs, ys) in parts.items():
         x, y = np.concatenate(xs), np.concatenate(ys)
@@ -195,16 +233,9 @@ def main(argv=None):
         if t != p:
             conf[(cats[t], cats[p])] = conf.get((cats[t], cats[p]), 0) + 1
     worst = sorted(conf.items(), key=lambda kv: -kv[1])[:10]
-    # 游戏里的真实情况：只在本角色的卡牌类别里选
-    in_game = {}
-    for owner in ("hunter", "mage"):
-        cand = sorted({c.category for c in cards_of(owner)} & set(cats))
-        ci = [cats.index(c) for c in cand]
-        m = np.isin(yte, ci)
-        sub = logits[m][:, ci]
-        in_game[owner] = float((np.array(ci)[sub.argmax(1)] == yte[m]).mean())
+    in_game = role_accuracy(cats, logits, yte)
     print(f"\n测试准确率（{C} 类全选）：{acc:.3f}")
-    print("游戏里（只在本角色卡牌里选）：" + "  ".join(f"{k} {v:.3f}" for k, v in in_game.items()))
+    print("角色卡牌准确率（含涂鸦拒识）：" + "  ".join(f"{k} {v:.3f}" for k, v in in_game.items()))
     print("各类别：" + "  ".join(f"{k} {v:.2f}" for k, v in sorted(per_class.items(), key=lambda kv: kv[1])))
     print("最容易混淆：" + "  ".join(f"{t}->{p} {n}" for (t, p), n in worst))
 
@@ -241,6 +272,21 @@ def main(argv=None):
                   numpy_max_diff=diff, numpy_agree=agree, history={k: [float(v) for v in vs] for k, vs in hist.history.items()})
     (out / "train_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n已导出：\n  {npz}   <- 把这个文件复制到游戏电脑的 models/weights/\n  {saved}\n  {out / 'train_report.json'}")
+
+
+def role_accuracy(categories, logits, labels):
+    """Score real cards only, counting any false rejection as an error."""
+    result = {}
+    for owner in ("hunter", "mage"):
+        names = {card.category for card in cards_of(owner)}
+        ids = [i for i, name in enumerate(categories) if name in names]
+        mask = np.isin(labels, ids)
+        if mask.any():
+            if SCRIBBLE in categories:
+                ids.append(categories.index(SCRIBBLE))
+            pred = np.asarray(ids)[logits[mask][:, ids].argmax(1)]
+            result[owner] = float((pred == labels[mask]).mean())
+    return result
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 """Drawing pad (click a card / press D for free drawing / draw a relic after battle) + grading popup (three quality ratings and bonuses).
 
-Playing a card:  draw -> recognizer predict(drawing, categories in hand) -> recognized category = card played
+Playing a card:  predict among deck categories plus scribble -> match the selected card or redraw
+                 (free draw has no selection)
                  -> Likeness / Fluency / Composition ratings -> popup -> cast / redraw / cancel
-Relic:           draw -> similarity to that relic's category -> three ratings -> claimed at RELIC_GRADES (one try only)
+Relic:           draw -> match the relic's category -> three ratings -> claimed at RELIC_GRADES (one try only)
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from game.data.relics import RELIC_GRADES, RELICS, RelicDef
 from game.data.statuses import STATUS_INFO
 from game.drawing.quality import Quality, evaluate
 from game.drawing.reference import get_reference
-from game.recognition import ALL_CATEGORIES, Drawing, RecognitionResult, get_recognizer
+from game.recognition import ALL_CATEGORIES, SCRIBBLE, Drawing, RecognitionResult, get_recognizer
 from game.render.assets import ASSETS
 from game.render.doodle import HINT_COLORS, fit_strokes, partial
 from game.render.fonts import draw_text, wrap
@@ -47,28 +48,39 @@ class Verdict:
     relic: Optional[str] = None    # relic mode: relic id (status = relic_ok / relic_fail)
 
 
+def _valid_scores(result: RecognitionResult, similarity: float) -> bool:
+    return 0 <= similarity <= 1 and all(0 <= p <= 1 for _, p in result.ranking)
+
+
 def judge(scene, drawing: Drawing, chosen: Optional[CardInst]) -> Verdict:
     if drawing.is_empty:
         return Verdict("empty", "Draw something on the paper first!", None, 0, None, None, drawing, chosen)
     res = get_recognizer().predict(drawing, scene.candidates())
     cat = res.top
-    card_id = scene.card_for_category(cat)
+    if cat == SCRIBBLE:
+        return Verdict("fail", "Looks like a scribble. Try drawing the card again. No AP spent.",
+                       None, 0, res, None, drawing, chosen)
+    card_id = scene.card_for_category(cat) if cat else None
+    if card_id is None:
+        return Verdict("fail", "No matching card. Try again. No AP spent.", None, 0, res, None, drawing, chosen)
     sim = res.similarity_of(cat)
+    if not _valid_scores(res, sim):
+        return Verdict("fail", "Invalid recognition score. Redraw for free.", None, 0, None, None, drawing, chosen)
     d = CARDS[card_id]
+    if chosen is not None and chosen.card_id != card_id:
+        return Verdict("fail", f"Selected {chosen.d.name}, recognized {d.name}. No AP spent.",
+                       None, 0, res, None, drawing, chosen)
     q = evaluate(drawing, sim, d, get_reference(cat)["median_strokes"], scene.app.run.relics)
     b = scene.battle
     if sim < settings.FAIL_SIMILARITY:
         return Verdict("fail", "Can't tell what that is... try again? (no AP spent)", card_id, sim, res, q, drawing, chosen)
-    any_inst = b.find_in_hand(card_id, playable_only=False)
-    if any_inst is None:
+    inst = chosen or b.find_in_hand(card_id) or b.find_in_hand(card_id, playable_only=False)
+    if inst is None or inst not in b.hand:
         return Verdict("not_in_hand", f"Looks like {d.name}, but it's not in your hand", card_id, sim, res, q, drawing, chosen)
-    if b.find_in_hand(card_id) is None:
-        why = b.can_play(any_inst)[1]
+    ok, why = b.can_play(inst)
+    if not ok:
         return Verdict("cant_play", f"Can't play {d.name} right now: {why}", card_id, sim, res, q, drawing, chosen)
-    msg = ""
-    if chosen and chosen.card_id != card_id:
-        msg = f"You picked {chosen.d.name}, but the model thinks you drew {d.name}"
-    return Verdict("ok", msg, card_id, sim, res, q, drawing, chosen)
+    return Verdict("ok", "", card_id, sim, res, q, drawing, chosen)
 
 
 def effect_preview(d: CardDef, q: Quality) -> str:
@@ -92,7 +104,7 @@ def effect_preview(d: CardDef, q: Quality) -> str:
     if d.exhaust:
         parts.append("exhaust")
     if d.draw:
-        parts.append(f"draw {d.draw}")
+        parts.append(f"draw up to {d.draw}")
     for k, p in d.chances.items():
         if p < 1:
             parts.append(f"{STATUS_INFO[k][0]} {int(min(1, p + q.chance_bonus) * 100)}%")
@@ -137,11 +149,13 @@ class DrawingPad(Scene):
         self.ghost = not self.ghost
 
     def undo(self):
+        self.cur = None
         if self.strokes:
             self.strokes.pop()
             self.redraw()
 
     def clear(self):
+        self.cur = None
         self.strokes = []
         self.t0 = pygame.time.get_ticks()
         self.redraw()
@@ -174,6 +188,13 @@ class DrawingPad(Scene):
         self.app.push(QualityPopup(self.app, self, v))
 
     def handle(self, ev) -> bool:
+        if self.cur is not None and (ev.type == pygame.WINDOWFOCUSLOST or
+                                     (ev.type == pygame.MOUSEMOTION and not ev.buttons[0])):
+            # The release may have happened outside the window. Keep only visible strokes.
+            if len(self.cur) == 1:
+                self.strokes.pop()
+            self.cur = None
+            return True
         if ev.type == pygame.KEYDOWN and ev.key == pygame.K_SPACE:
             self.finish()
             return True
@@ -254,8 +275,7 @@ class DrawingPad(Scene):
                 c = HINT_COLORS[i % len(HINT_COLORS)]
                 pygame.draw.circle(surf, c, (r.x + 208, r.y + 60 + i * 50), 10)
                 draw_text(surf, str(i + 1), (r.x + 208, r.y + 61 + i * 50), 15, (255, 255, 255), "center", title=True)
-                draw_text(surf, t, (r.x + 224, r.y + 50 + i * 50), 15, (230, 224, 210), "topleft")
-                # wrap lines
+                draw_text(surf, wrap(t, 15, r.w - 224), (r.x + 224, r.y + 50 + i * 50), 15, (230, 224, 210))
             # drawing demo animation
             box = pygame.Rect(r.x, r.y + 280, 346, 230)
             surf.blit(ASSETS.paper(box.w, box.h, (244, 238, 224), seed=41, torn=5, burn=0.25), box.topleft)
@@ -277,7 +297,7 @@ class DrawingPad(Scene):
                       settings.INK_SOFT, "bottomright")
         else:
             draw_text(surf, "Free Draw", (r.x + 10, r.y + 10), 30, (240, 230, 210), "topleft", title=True)
-            draw_text(surf, "No need to pick a card first: the model\ndecides which card you drew and\nplays it right away.\n\nThe better the drawing, the bigger the bonus:\n"
+            draw_text(surf, "Draw any card in your hand.\nCheck the result, then cast or redraw.\n\nThe better the drawing, the bigger the bonus:\n"
                             "· Likeness -> value multiplier\n· Fluency -> proc chance / extra value\n· Composition -> extra Block",
                       (r.x + 10, r.y + 60), 17, (226, 220, 206))
 
@@ -286,30 +306,49 @@ class DrawingPad(Scene):
 
     def draw_right(self, surf):
         r = RIGHT
-        draw_text(surf, "Your hand (the model picks from these)", (r.x, r.y + 10), 20, (240, 230, 210), "topleft", title=True)
+        heading = "Match the highlighted card" if self.inst else "Your hand"
+        draw_text(surf, heading, (r.x, r.y + 10), 20, (240, 230, 210), "topleft", title=True)
         b = self.bs.battle
+        step = min(74, (r.h - 86) // max(1, len(b.hand)))
         for i, inst in enumerate(b.hand):
-            y = r.y + 50 + i * 74
+            y = r.y + 50 + i * step
             ok, why = b.can_play(inst)
             sel = self.inst is inst
-            box = pygame.Rect(r.x, y, 330, 66)
+            box = pygame.Rect(r.x, y, 330, step - 5)
             pygame.draw.rect(surf, (54, 66, 72) if not sel else (96, 84, 50), box, border_radius=10)
             pygame.draw.rect(surf, settings.GOLD if sel else (90, 104, 110), box, 2, border_radius=10)
+            if step < 70:
+                size = box.h - 6
+                surf.blit(ASSETS.doodle(inst.d.category, size, size, hints=False, width=2.4), (box.x + 5, y + 3))
+                draw_text(surf, f"{i + 1}. {inst.d.name}", (box.x + size + 12, box.centery), 17,
+                          (245, 236, 216), "midleft", title=True)
+                draw_text(surf, f"{inst.d.cost} AP" if ok else why, (box.right - 10, box.centery), 15,
+                          settings.GOLD if ok else (230, 150, 140), "midright")
+                continue
             surf.blit(ASSETS.doodle(inst.d.category, 56, 56, hints=False, width=2.4), (r.x + 6, y + 5))
             draw_text(surf, f"{i + 1}. {inst.d.name}", (r.x + 72, y + 8), 20, (245, 236, 216), title=True)
             draw_text(surf, f"Draw: {inst.d.draw_word}", (r.x + 72, y + 38), 14, (190, 200, 196))
             draw_text(surf, "Playable" if ok else why, (box.right - 10, y + 12), 14,
                       (150, 220, 160) if ok else (230, 150, 140), "topright")
             draw_text(surf, f"Cost {inst.d.cost}", (box.right - 10, y + 40), 14, settings.GOLD, "topright")
-        draw_text(surf, f"AP {b.ap}/{b.max_ap}", (r.x, r.y + 60 + len(b.hand) * 74), 20, settings.GOLD, title=True)
+        draw_text(surf, f"AP {b.ap}/{b.max_ap}", (r.x, r.y + 60 + len(b.hand) * step), 20, settings.GOLD, title=True)
 
 
 def judge_relic(run, drawing: Drawing, relic: RelicDef) -> Verdict:
     if drawing.is_empty:
         return Verdict("empty", "Draw something on the paper first!", None, 0, None, None, drawing, None, relic.id)
     res = get_recognizer().predict(drawing, ALL_CATEGORIES)
-    sim = res.similarity_of(relic.category)
+    sim = 0.0 if res.top == SCRIBBLE else res.similarity_of(relic.category)
+    if not _valid_scores(res, sim):
+        return Verdict("relic_fail", "Invalid recognition score. The relic fades away.",
+                       None, 0, res, None, drawing, None, relic.id)
     q = evaluate(drawing, sim, None, get_reference(relic.category)["median_strokes"], run.relics)
+    if res.top == SCRIBBLE:
+        return Verdict("relic_fail", f"Looks like a scribble. The {relic.name} fades away...",
+                       None, sim, res, q, drawing, None, relic.id)
+    if res.top != relic.category:
+        return Verdict("relic_fail", f"Drawing did not match the {relic.name}. It fades away...",
+                       None, sim, res, q, drawing, None, relic.id)
     if q.grade in RELIC_GRADES:
         return Verdict("relic_ok", f"Grade {q.grade}: the {relic.name} is yours!", None, sim, res, q, drawing, None, relic.id)
     return Verdict("relic_fail", f"Grade {q.grade}: you need A or better. The {relic.name} fades away...",
@@ -347,7 +386,7 @@ class RelicPad(DrawingPad):
         draw_text(surf, "Relic", (r.x, r.y + 10), 30, settings.GOLD, "topleft", title=True)
         draw_text(surf, self.relic.name, (r.x, r.y + 52), 26, (245, 236, 216), "topleft", title=True)
         draw_text(surf, wrap(self.relic.desc, 18, 330), (r.x, r.y + 92), 18, (226, 220, 206))
-        draw_text(surf, "To claim it:\n· Draw it well enough to get grade A or S\n· You only get ONE try\n"
+        draw_text(surf, "To claim it:\n· Match this relic and earn grade A or S\n· You only get ONE try\n"
                         "· Grade = 60% Likeness + 20% Fluency\n   + 20% Composition",
                   (r.x, r.y + 180), 17, (200, 210, 206))
 
@@ -366,7 +405,8 @@ class QualityPopup(Scene):
     def __init__(self, app, pad: DrawingPad, v: Verdict):
         super().__init__(app)
         self.pad, self.v = pad, v
-        self.rect = pygame.Rect((settings.WIDTH - self.W) // 2, (settings.HEIGHT - self.H) // 2 + 10, self.W, self.H)
+        height = 406 if not v.quality and not v.relic else self.H
+        self.rect = pygame.Rect((settings.WIDTH - self.W) // 2, (settings.HEIGHT - height) // 2 + 10, self.W, height)
         x, y = self.rect.x, self.rect.bottom - 70
         ok = v.status == "ok"
         self.thumb = _thumb(v.drawing)
@@ -383,18 +423,20 @@ class QualityPopup(Scene):
         ]
         if ok:
             self.buttons.append(Button((x + self.W - 430, y, 86, 52), "Cancel", self.cancel, "dark", 18, pygame.K_ESCAPE))
-        self.thumb = _thumb(v.drawing)
 
     def finish_relic(self):
         got = self.v.status == "relic_ok"
         if got:
             self.app.run.add_relic(self.v.relic)
-        self.app.run.note_grade(self.v.quality.grade)
+        if self.v.quality is not None:
+            self.app.run.note_grade(self.v.quality.grade)
         self.app.pop(self)
         self.app.pop(self.pad)
         self.pad.on_done(got)
 
     def confirm(self):
+        if self.v.status != "ok":
+            return
         self.app.pop(self)
         self.app.pop(self.pad)
         self.pad.bs.cast(self.v.card_id, self.v.quality, self.v.chosen)
@@ -408,6 +450,9 @@ class QualityPopup(Scene):
         self.app.pop(self.pad)
 
     def handle(self, ev) -> bool:
+        if ev.type == pygame.KEYDOWN and ev.key == pygame.K_r and not self.v.relic and self.v.status != "ok":
+            self.retry()
+            return True
         if ev.type == pygame.KEYDOWN and ev.key == pygame.K_SPACE:
             if self.v.relic:
                 self.finish_relic()
@@ -422,11 +467,14 @@ class QualityPopup(Scene):
         r = self.rect
         v = self.v
         surf.blit(ASSETS.paper(r.w, r.h, settings.PAPER, seed=51, torn=9, burn=0.4), r.topleft)
-        appear = min(1.0, self.t / 0.35)
         draw_text(surf, "Verdict", (r.x + 36, r.y + 26), 36, settings.RED_DARK, title=True)
         d = CARDS[v.card_id] if v.card_id else None
         rel = RELICS[v.relic] if v.relic else None
         name, cat = (d.name, d.category) if d else (rel.name, rel.category) if rel else (None, None)
+        # On a mismatch show the selected card's reference, not the other card's effects.
+        target = v.chosen.d if v.chosen and not d and v.result and v.result.top != SCRIBBLE else None
+        if target:
+            cat = target.category
         # two images: your drawing vs the reference
         ty = r.y + 82
         surf.blit(ASSETS.paper(170, 170, (248, 244, 232), seed=61, torn=3, burn=0.2), (r.x + 36, ty))
@@ -439,16 +487,24 @@ class QualityPopup(Scene):
             draw_text(surf, "vs", (r.x + 221, ty + 84), 22, settings.INK_SOFT, "center", title=True)
         # model's verdict
         rx = r.x + 436
-        if cat:
+        if target:
+            draw_text(surf, "Selected card", (rx, ty), 18, settings.INK_SOFT)
+            draw_text(surf, target.name, (rx, ty + 26), 40, settings.INK, title=True)
+            draw_text(surf, f"Draw: {target.draw_word}", (rx, ty + 86), 22, settings.TEAL_DARK, title=True)
+        elif cat:
             draw_text(surf, "Relic" if rel else "The model sees", (rx, ty), 18, settings.INK_SOFT)
             nr = draw_text(surf, f"{name}", (rx, ty + 26), 44, settings.INK, title=True)
-            draw_text(surf, cat, (nr.right + 10, ty + 48), 18, settings.INK_SOFT)
+            if cat.casefold() != name.casefold():
+                draw_text(surf, cat, (nr.right + 10, ty + 48), 18, settings.INK_SOFT)
             draw_text(surf, f"Similarity {int(v.similarity * 100)}%", (rx, ty + 86), 22, settings.TEAL_DARK, title=True)
-            others = [(c, p) for c, p in v.result.ranking[:4]]
-            txt = "  ".join(f"{_name(c)} {int(p * 100)}%" for c, p in others)
             if rel:
-                txt = f"Needs grade A or S  ·  model's guess: {_name(v.result.top)}"
-            draw_text(surf, txt, (rx, ty + 120), 14, settings.INK_SOFT)
+                txt = f"Needs a match and A or S  ·  Guess: {_name(v.result.top) if v.result.top else 'Unknown'}"
+            else:
+                txt = "  ".join(f"{_name(c)} {int(p * 100)}%" for c, p in v.result.ranking[:4])
+            draw_text(surf, wrap(txt, 14, r.right - rx - 18), (rx, ty + 120), 14, settings.INK_SOFT)
+        elif v.result and v.result.top == SCRIBBLE:
+            draw_text(surf, "The model sees", (r.x + 250, ty + 36), 18, settings.INK_SOFT)
+            draw_text(surf, "Scribble", (r.x + 250, ty + 62), 44, settings.INK, title=True)
         # three quality ratings
         if v.quality and v.status not in ("fail",):
             for i, dim_ in enumerate(v.quality.dims):
@@ -479,8 +535,6 @@ class QualityPopup(Scene):
         elif v.status == "ok":
             line = f"Play {d.name}: {effect_preview(d, v.quality)}"
             draw_text(surf, line, (r.x + 40, y), 19, settings.INK, title=True)
-            if v.message:
-                draw_text(surf, v.message, (r.x + 40, y + 28), 15, settings.RED_DARK)
         else:
             draw_text(surf, v.message, (r.x + 40, y + 4), 20, settings.RED, title=True)
         self.draw_buttons(surf)

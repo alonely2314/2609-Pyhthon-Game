@@ -28,7 +28,7 @@ ELECTRO_MULT = balance.ELECTRO_MULT      # numbers live in config/balance.py
 MELT_BONUS = balance.MELT_BONUS
 
 
-@dataclass
+@dataclass(eq=False)
 class CardInst:
     uid: int
     card_id: str
@@ -55,6 +55,7 @@ class Battle:
         self.rng.shuffle(self.draw_pile)
         self.hand: List[CardInst] = []
         self.discard: List[CardInst] = []
+        self.set_aside: List[CardInst] = []  # held out of reshuffles until the end of this turn
         self.exhausted: List[CardInst] = []  # cards removed for this battle (exhaust, e.g. Coffee)
         self.turn = 0
         self.ap = 0
@@ -135,6 +136,8 @@ class Battle:
     def end_player_turn(self):
         if self.result:
             return
+        self.discard.extend(self.set_aside)
+        self.set_aside.clear()
         self.discard += self.hand
         self.hand = []
         self.enemy_phase()
@@ -149,9 +152,11 @@ class Battle:
 
     # ================================================================ playing cards
     def can_play(self, inst: CardInst) -> Tuple[bool, str]:
-        d = inst.d
         if self.result:
             return False, "Battle is over"
+        if inst not in self.hand:
+            return False, "Card is not in your hand"
+        d = inst.d
         if d.cost > self.ap:
             return False, "Not enough AP"
         if d.once_per_turn and d.id in self.used_once:
@@ -175,7 +180,12 @@ class Battle:
         d = inst.d
         self.ap -= d.cost
         self.hand.remove(inst)
-        (self.exhausted if d.exhaust else self.discard).append(inst)
+        if d.exhaust:
+            self.exhausted.append(inst)
+        elif d.set_aside:
+            self.set_aside.append(inst)
+        else:
+            self.discard.append(inst)
         if d.once_per_turn:
             self.used_once.add(d.id)
         self.stats["cards"] += 1
@@ -212,8 +222,9 @@ class Battle:
                 self.ap += d.gain_ap
                 self.emit("text", target="player", msg=f"+{d.gain_ap} AP", color="gold")
             if d.draw:
+                before = len(self.hand)
                 self._draw(d.draw)
-                self.emit("text", target="player", msg=f"Draw {d.draw}", color="teal")
+                self.emit("text", target="player", msg=f"Draw {len(self.hand) - before}", color="teal")
         elif d.kind == "summon":
             hp = self._scale(d.summon_hp, q) + q.flat_bonus
             self.snowman = Snowman("Snowman", hp)
@@ -319,19 +330,21 @@ class Battle:
             react = "freeze" if st.chill and st.can_freeze() else "immune" if st.chill else "chill" if st.wet else ""
             if react in ("freeze", "chill"):
                 dmg += self._star()
+                if react == "freeze":
+                    self._reaction(e, "Freeze", "Skips its next action")
+                else:
+                    self._reaction(e, "Chill", f"Attacks -{round((1 - balance.CHILL_DAMAGE_MULT) * 100)}% for {balance.CHILL_TURNS} turns")
             self.damage_enemy(e, dmg, "ice", card=d.id)
             if not e.alive:
                 return
             if react == "freeze":
                 st.chill = 0
                 st.freeze = True
-                self._reaction(e, "Freeze", "Skips its next action")
             elif react == "immune":
                 self.emit("text", target=key, msg="Freeze immune", color="grey")
             elif react == "chill":
                 st.wet = 0
                 st.add_chill()
-                self._reaction(e, "Chill", f"Attacks -{round((1 - balance.CHILL_DAMAGE_MULT) * 100)}% for {balance.CHILL_TURNS} turns")
 
     # ---------------------------------------------------------------- damage
     def damage_enemy(self, e: Enemy, amount: int, element: str = "", card: str = "", seg: int = 0,
@@ -341,8 +354,8 @@ class Battle:
         dmg = amount if ignore_armor else max(1, amount - e.armor)
         absorbed = 0 if ignore_block else min(e.block, dmg)
         e.block -= absorbed
-        dmg -= absorbed
-        e.hp = max(0, e.hp - dmg)
+        dmg = min(e.hp, dmg - absorbed)
+        e.hp -= dmg
         self.stats["damage"] += dmg
         self.emit("damage", target=self.key_of(e), amount=dmg, blocked=absorbed, element=element,
                   card=card, seg=seg, armor=0 if ignore_armor else min(e.armor, amount - 1))
@@ -355,7 +368,8 @@ class Battle:
         """One enemy hit: the Snowman takes it first if it is out."""
         if self.snowman and self.snowman.alive:
             s = self.snowman
-            s.hp = max(0, s.hp - dmg)
+            dmg = min(s.hp, dmg)
+            s.hp -= dmg
             self.emit("damage", target="snowman", amount=dmg, blocked=0, element="", source=self.key_of(attacker))
             if not s.alive:
                 self.emit("death", target="snowman")
@@ -366,8 +380,8 @@ class Battle:
         p = self.player
         absorbed = min(p.block, dmg)
         p.block -= absorbed
-        hp_loss = dmg - absorbed
-        p.hp = max(0, p.hp - hp_loss)
+        hp_loss = min(p.hp, dmg - absorbed)
+        p.hp -= hp_loss
         self.emit("damage", target="player", amount=hp_loss, blocked=absorbed, element="", source=self.key_of(attacker))
         if self.cloud_active and attacker.alive and not attacker.st.wet:
             attacker.st.add_wet()

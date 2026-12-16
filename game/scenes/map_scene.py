@@ -48,7 +48,7 @@ class MapScene(Scene):
         self.entering: Optional[Tuple[int, float]] = None
         self.buttons = [Button((26, 574, 176, 40), "Clear Route", self.clear_plan, "paper", 18)]
         if view_only:
-            self.buttons.append(Button((20, 470, 182, 56), "Back to Battle", lambda: self.app.pop(self), "red", 24,
+            self.buttons.append(Button((20, 470, 182, 56), "Back", lambda: self.app.pop(self), "red", 24,
                                        hotkey=pygame.K_ESCAPE))
 
     # ---------------------------------------------------------- coordinates

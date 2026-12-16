@@ -13,10 +13,11 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from game.recognition.base import Drawing, RecognitionResult, Recognizer
+from game.recognition.base import SCRIBBLE, Drawing, RecognitionResult, Recognizer
 from game.recognition.preprocess import feature_vector, strokes_to_bitmap
+from game.recognition.scribbles import scribble_bitmaps
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 
 def iter_samples(path: Path, recognized_only: bool = True):
@@ -64,21 +65,26 @@ class TemplateRecognizer(Recognizer):
         except (OSError, ValueError, KeyError):
             return False
 
+    def _features(self, cat: str, count: int):
+        if cat == SCRIBBLE:
+            for bitmap in scribble_bitmaps(count, self.data_dir / "squiggle.ndjson"):
+                yield feature_vector(bitmap)
+            return
+        path = self.data_dir / f"{cat}.ndjson"
+        if not path.exists():
+            raise FileNotFoundError(f"Missing data {path}: run python tools/download_quickdraw.py first")
+        for d in iter_samples(path):
+            yield sample_feature(d["drawing"])
+
     def _build(self, per_class: int, calib: int):
         feats, ys, held, held_y = [], [], [], []
         for ci, cat in enumerate(self.categories):
-            path = self.data_dir / f"{cat}.ndjson"
-            if not path.exists():
-                raise FileNotFoundError(f"Missing data {path}: run python tools/download_quickdraw.py first")
-            n = 0
-            for d in iter_samples(path):
-                v = sample_feature(d["drawing"])
+            for n, v in enumerate(self._features(cat, per_class + calib)):
                 if n < per_class:
                     feats.append(v); ys.append(ci)
                 else:
                     held.append(v); held_y.append(ci)
-                n += 1
-                if n >= per_class + calib:
+                if n + 1 >= per_class + calib:
                     break
         self.X = np.stack(feats).astype(np.float32)
         self.y = np.asarray(ys, dtype=np.int32)
@@ -101,10 +107,13 @@ class TemplateRecognizer(Recognizer):
         return out
 
     def predict_qd(self, qd, candidates: Optional[Sequence[str]] = None) -> RecognitionResult:
-        if not qd:
-            return RecognitionResult([], {})
+        early = self.check_strokes(qd)
+        if early is not None:
+            return early
         scores = self._class_scores(sample_feature(qd))
-        idx = [self.categories.index(c) for c in (candidates or self.categories) if c in self.categories]
+        idx = self.candidate_indices(candidates)
+        if not idx:
+            return RecognitionResult([], {})
         s = scores[idx]
         p = np.exp((s - s.max()) / self.temperature)
         p /= p.sum()

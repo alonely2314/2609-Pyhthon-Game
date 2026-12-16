@@ -1,8 +1,8 @@
 # 涂鸦远征 · Doodle Quest
 
-手绘风回合制卡牌冒险（Python / pygame）。**出牌 = 在画板上画出卡牌上的东西**：模型判断你画的是哪张卡，就打出哪张；画得越像，加成越高。
+手绘风回合制卡牌冒险（Python / pygame）。**点选卡牌后，画出的图案必须与所选卡牌匹配**。识别成其他牌时可免费重画或取消。按 D 自由作画，确认后打出识别到的手牌。画得越像，加成越高。
 
-A hand-drawn, turn-based card adventure (Python / pygame). **To play a card, draw the thing on it**: the model decides which card you drew and plays it; the better the drawing, the bigger the bonus.
+A hand-drawn, turn-based card adventure (Python / pygame). **Your drawing must match the card you select.** If it doesn't, redraw for free or cancel. Press D to draw freely and confirm the recognized card. The better the drawing, the bigger the bonus.
 
 - 两名角色 / Two characters: **猎人 Hunter**（Sword / Rifle / Boomerang / Cannon / Shield）和 / and **法师 Mage**（Fire / Lightning / Water / Ice / Cloud / Snowman，带元素反应 / with elemental reactions）。
 - 地图 4~6 层，最后挑战 Boss；遗物、商店、随机事件。游戏界面为英文。
@@ -12,8 +12,20 @@ A hand-drawn, turn-based card adventure (Python / pygame). **To play a card, dra
 
 ## 1. 运行 · Running
 
+游戏入口为 `main.py`。`app.py` 是独立的 Streamlit 原型。Python 3.14 及以上版本使用 pygame-ce。以下命令在项目根目录运行。
+
+Windows PowerShell
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
+.\.venv\Scripts\python.exe -m unittest discover tests
+```
+
+macOS / Linux
+
 ```bash
-cd Python_Game_Update
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # 已建好可跳过 / skip if already set up
 .venv/bin/python main.py                                              # 开始游戏 / start the game
 .venv/bin/python -m unittest discover tests                           # 运行测试 / run the tests
@@ -196,8 +208,9 @@ The category must be one of Quick, Draw!'s 345 categories; pick one that doesn't
 
 ## 4. 接入你的模型 · Plugging in your model
 
-见 / see `models/README.md`。简单说：实现 `models/my_model.py` 里的 3 个 TODO，`is_available()` 返回 `True` 后，游戏会自动改用你的模型（`config/settings.py` 中 `RECOGNIZER = "auto"`）。
-In short: implement the 3 TODOs in `models/my_model.py`; once `is_available()` returns `True`, the game switches to your model automatically (`RECOGNIZER = "auto"` in `config/settings.py`).
+默认自动加载 CNN 权重，缺少权重时使用模板识别。第 22 类 `scribble` 用于识别随机涂鸦。战斗中识别为涂鸦、形似度低于 24% 或识别结果与所选手牌不符时，可以免费重画。遗物只有一次提交机会，识别类别匹配且评级达到 A 或 S 才能领取。详见 [识别模型](models/README.md) 和 [数据说明](data/README.md)。
+
+The game loads the CNN automatically and falls back to template matching. Redraw for free if the result is a scribble, falls below 24% similarity, or differs from your selected card. You have one attempt to match the relic and earn an A or S.
 
 ---
 

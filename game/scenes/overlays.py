@@ -22,6 +22,7 @@ from game.ui.widgets import Button, dim
 class DeckOverlay(Scene):
     overlay = True
     CW = 150
+    VIEW = pygame.Rect(0, 116, settings.WIDTH, settings.HEIGHT - 116 - 90)
 
     def __init__(self, app, mode: str = "view", on_pick: Optional[Callable[[str], None]] = None, title: str = ""):
         super().__init__(app)
@@ -44,8 +45,8 @@ class DeckOverlay(Scene):
         gap = 26
         x0 = (settings.WIDTH - cols * self.CW - (cols - 1) * gap) // 2
         for i, cid in enumerate(self.cards()):
-            r = pygame.Rect(x0 + (i % cols) * (self.CW + gap), 120 + (i // cols) * (int(self.CW * RATIO) + 24) - self.scroll,
-                            self.CW, int(self.CW * RATIO))
+            y = self.VIEW.top + 8 + (i // cols) * (int(self.CW * RATIO) + 24) - self.scroll
+            r = pygame.Rect(x0 + (i % cols) * (self.CW + gap), y, self.CW, int(self.CW * RATIO))
             out.append((cid, r))
         return out
 
@@ -54,9 +55,10 @@ class DeckOverlay(Scene):
             return True
         if ev.type == pygame.MOUSEWHEEL:
             rows = (len(self.app.run.deck) + 5) // 6
-            max_scroll = max(0, 120 + rows * (int(self.CW * RATIO) + 24) - settings.HEIGHT + 90)
+            max_scroll = max(0, 8 + rows * (int(self.CW * RATIO) + 24) - self.VIEW.height)
             self.scroll = min(max(0, self.scroll - ev.y * 40), max_scroll)
-        if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and self.mode == "remove":
+        if (ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and self.mode == "remove"
+                and self.VIEW.collidepoint(ev.pos)):
             for cid, r in self.rects():
                 if r.collidepoint(ev.pos):
                     self.app.pop(self)
@@ -70,13 +72,17 @@ class DeckOverlay(Scene):
         draw_text(surf, self.title, (settings.WIDTH // 2, 70), 38, (240, 230, 210), "center", title=True, outline=2)
         draw_text(surf, f"{len(self.app.run.deck)} cards  ·  scroll to browse", (settings.WIDTH // 2, 100), 16, (180, 180, 170), "center")
         mouse = pygame.mouse.get_pos()
+        previous_clip = surf.get_clip()
+        surf.set_clip(previous_clip.clip(self.VIEW))
         for cid, r in self.rects():
-            if r.bottom < 110 or r.top > settings.HEIGHT:
+            if not self.VIEW.colliderect(r):
                 continue
-            lift = -8 if r.collidepoint(mouse) else 0
+            hovered = self.VIEW.collidepoint(mouse) and r.collidepoint(mouse)
+            lift = -8 if hovered and self.mode == "view" else 0
             surf.blit(ASSETS.card(cid, self.CW), (r.x, r.y + lift))
-            if self.mode == "remove" and r.collidepoint(mouse):
+            if self.mode == "remove" and hovered:
                 draw_text(surf, "Remove", r.center, 32, settings.RED, "center", title=True, outline=3, ocolor=(255, 250, 240))
+        surf.set_clip(previous_clip)
         self.draw_buttons(surf)
 
 
@@ -138,8 +144,8 @@ class HelpOverlay(Scene):
                     "the second at the start of next turn.\n"
                     "· Armor: each hit is reduced by the enemy's armor, but always deals at least 1 (multi-hits hate armor).\n"
                     f"· Draw {B.HAND_SIZE} cards each turn; your hand is discarded at the end of the turn.\n\n"
-                    "· To play a card, click it (or press D for a free drawing) to open the drawing pad,\n"
-                    "  then draw the thing on the card. The model decides which card you drew and plays it.\n"
+                    "· Click a card or press 1-9 to draw it. If the drawing doesn't match, redraw for free.\n"
+                    "  Press D for free draw. You can confirm the recognized card or try again.\n"
                     "  The better your drawing, the bigger the bonus.\n"
                     "· Map: travel from the bottom up; after 4-6 floors comes the boss. Click far nodes to plan a route.\n"
                     "· Shop: the shop button in the top bar opens only once you own the Key relic (not during battle).")
@@ -171,13 +177,14 @@ class HelpOverlay(Scene):
         if self.tab == 6:
             lines = [f"After each battle you win, a relic appears {int(RELIC_CHANCE * 100)}% of the time (at most one, "
                      "never one you already own).",
-                     f"Draw it on the pad. Grade {' or '.join(RELIC_GRADES)} claims it; anything lower and it slips away. One try only.",
+                     f"Match the relic and earn grade {' or '.join(RELIC_GRADES)} to claim it. One try only.",
                      "Owned relics sit under the top bar: hover or click one to see its bonus.\n"]
             for rel in RELICS.values():
                 who = {"hunter": "  (Hunter only)", "mage": "  (Mage only)"}.get(rel.owner, "")
                 lines.append(f"[{rel.name}]  draw: {rel.category}{who}\n    {rel.desc}")
             return "\n".join(lines)
-        lk = "  ".join(f"{w} (>={int(t * 100)}%) x{m}" for t, w, m in LIKENESS_TIERS)
+        threshold = settings.FAIL_SIMILARITY
+        lk = "  ".join(f"{w} (>={max(t, threshold):.0%}) x{m}" for t, w, m in LIKENESS_TIERS)
         fl = "  ".join(f"{w} +{int(c * 100)}% / +{f}" for t, w, c, f in FLUENCY_TIERS)
         cp = "  ".join(f"{w} +{b}" for t, w, b in COMPOSITION_TIERS)
         return ("After each drawing you get three ratings:\n\n"
@@ -186,7 +193,7 @@ class HelpOverlay(Scene):
                 f"(under {B.FLUENCY_TIME_LIMIT:g}s is best)\n"
                 f"    -> cards with a chance effect: proc chance bonus; other cards: +N per hit / Block\n    {fl}\n\n"
                 f"[Composition]  good size and centered on the paper -> extra Block\n    {cp}\n\n"
-                "If the similarity is too low (unrecognizable), no card is played and no AP is spent. Just redraw.")
+                f"Below {threshold:.0%} similarity, a scribble, or a different card? Redraw for free. No AP spent.")
 
     def draw(self, surf):
         dim(surf, 180)

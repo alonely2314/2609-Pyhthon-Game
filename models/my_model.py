@@ -6,7 +6,7 @@
 把 doodle_cnn.npz 放到本机的 models/weights/ 里，settings.RECOGNIZER = "auto" 时游戏会自动改用这个模型。
 
 输入：drawing.to_bitmap(28)，和 data/quickdraw/numpy_bitmap/*.npy 的一行同格式（黑底白线，居中）。
-输出：ranking = 在 candidates（手牌类别）里做 softmax 的概率；
+输出：ranking = 在 candidates（候选类别）和 scribble（随机涂鸦）里做 softmax 的概率；
       similarity = 特征与该类别中心的余弦相似度，用留出数据校准到 0~1（决定“形似”加成，见 game/drawing/quality.py）。
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Optional, Sequence
 import numpy as np
 
 from game.recognition.base import Drawing, RecognitionResult, Recognizer
+from game.recognition.preprocess import strokes_to_bitmap
 
 WEIGHTS = Path(__file__).parent / "weights" / "doodle_cnn.npz"
 
@@ -40,12 +41,14 @@ class MyModelRecognizer(Recognizer):
                   f"           在显卡电脑上重新运行 tools/train_model.py 即可（会自动包含所有类别）")
 
     def predict(self, drawing: Drawing, candidates: Optional[Sequence[str]] = None) -> RecognitionResult:
-        if drawing.is_empty:
-            return RecognitionResult([], {})
-        x = drawing.to_bitmap(28).astype(np.float32)[None] / 255.0
+        qd = drawing.to_quickdraw()
+        early = self.check_strokes(qd)
+        if early is not None:
+            return early
+        x = strokes_to_bitmap(qd).astype(np.float32)[None] / 255.0
         logits, emb = self.net.forward(x)
         sims = self.net.similarity(emb)[0]
-        idx = [i for i, c in enumerate(self.categories) if not candidates or c in candidates]
+        idx = self.candidate_indices(candidates)
         if not idx:
             return RecognitionResult([], {})
         z = logits[0, idx]

@@ -7,11 +7,12 @@ from typing import Optional
 from config import settings
 from game.data.cards import CARD_CATEGORIES
 from game.data.relics import RELIC_CATEGORIES
-from game.recognition.base import Drawing, RecognitionResult, Recognizer
+from game.recognition.base import SCRIBBLE, Drawing, RecognitionResult, Recognizer
 
 _instance: Optional[Recognizer] = None
-# every category the recognizer must know: cards + relics (playing a card only compares the categories in hand; a relic only looks at its own category's similarity)
-ALL_CATEGORIES = sorted(set(CARD_CATEGORIES) | set(RELIC_CATEGORIES))
+# Append the rejection class so existing card/relic indices and random splits stay stable.
+QUICKDRAW_CATEGORIES = sorted(set(CARD_CATEGORIES) | set(RELIC_CATEGORIES))
+ALL_CATEGORIES = [*QUICKDRAW_CATEGORIES, SCRIBBLE]
 
 
 def _load_user_model() -> Optional[Recognizer]:
@@ -42,4 +43,5 @@ def get_recognizer() -> Recognizer:
     return _instance
 
 
-__all__ = ["ALL_CATEGORIES", "Drawing", "RecognitionResult", "Recognizer", "get_recognizer"]
+__all__ = ["ALL_CATEGORIES", "QUICKDRAW_CATEGORIES", "SCRIBBLE", "Drawing", "RecognitionResult",
+           "Recognizer", "get_recognizer"]

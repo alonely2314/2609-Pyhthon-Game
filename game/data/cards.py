@@ -39,6 +39,7 @@ class CardDef:
     heal: int = 0                # skill: restore HP
     cleanse: bool = False        # skill: remove your own debuffs
     exhaust: bool = False        # removed for the rest of the battle when played (not discarded)
+    set_aside: bool = False      # delay discarding this copy until the turn ends
 
 
 CARDS: Dict[str, CardDef] = {}
@@ -123,9 +124,9 @@ _add("axe", "Axe", "hunter", "axe", "attack", "steel",
      ("A long straight handle", "A wide blade at the top", "Curve the cutting edge"),
      pierce=True, shop_only=True)
 _add("inspiration", "Inspiration", "mage", "light bulb", "skill", "idea",
-     "Gain {ap} AP.\nDraw {draw} cards.",
+     "Gain {ap} AP. Draw up to\n{draw} cards. Each copy\nonce per turn.",
      ("A big round bulb", "A narrow neck below it", "Two or three lines for the base"),
-     shop_only=True)
+     shop_only=True, set_aside=True)
 
 # shared (both characters can buy these in the shop)
 _add("coffee", "Coffee", "any", "coffee cup", "skill", "coffee",

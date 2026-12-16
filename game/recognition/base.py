@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 Point = Tuple[float, float, float]       # (x, y, t in ms)
+SCRIBBLE = "scribble"
 
 
 @dataclass
@@ -84,7 +85,19 @@ class Recognizer(ABC):
 
     @abstractmethod
     def predict(self, drawing: Drawing, candidates: Optional[Sequence[str]] = None) -> RecognitionResult:
-        """candidates: only choose among these categories (e.g. the cards in hand). None means all categories."""
+        """Choose among candidates plus the rejection class, or all labels if candidates is None."""
+
+    def candidate_indices(self, candidates: Optional[Sequence[str]]) -> List[int]:
+        return [i for i, c in enumerate(self.categories)
+                if candidates is None or c == SCRIBBLE or c in candidates]
+
+    def check_strokes(self, qd) -> Optional[RecognitionResult]:
+        """A single click or straight segment has no distinguishing shape after simplification."""
+        if not qd:
+            return RecognitionResult([])
+        if SCRIBBLE in self.categories and len(qd) == 1 and len(qd[0][0]) == 2:
+            return RecognitionResult([(SCRIBBLE, 1.0)])
+        return None
 
     @staticmethod
     def softmax_ranking(scores: Dict[str, float]) -> List[Tuple[str, float]]:

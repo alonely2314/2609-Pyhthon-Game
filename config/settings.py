@@ -73,4 +73,4 @@ DEFAULT_MAP_LAYERS = 5
 # "template" : always use Quick, Draw! template matching (zero-training baseline)
 # "model"    : always use your model (MyModelRecognizer in models/my_model.py)
 RECOGNIZER = "auto"
-FAIL_SIMILARITY = 0.12               # below this similarity the drawing is "unrecognized" and costs no AP
+FAIL_SIMILARITY = 0.24               # below this similarity the drawing is "unrecognized" and costs no AP

@@ -1,8 +1,8 @@
 """Battle screen (reference image 2): hero on the left, enemies on the right (intents above their heads), fanned hand at the bottom, AP bottom-left, End Turn bottom-right.
 
 Controls:
-    click a card / number keys 1-9   open the drawing pad and draw following that card's hint
-    click empty battlefield / D      open the drawing pad for free drawing (the model decides which card you drew)
+    click a card / number keys 1-9   draw the selected card to play it
+    D                                open the drawing pad for free drawing (the model decides which card you drew)
     click an enemy                   choose the target
     E / End Turn button              end the turn
 """
@@ -163,8 +163,9 @@ class BattleScene(Scene):
         for i in range(n):
             off = i - (n - 1) / 2
             x = 640 + off * spacing
-            y = HAND_Y + off * off * 5
-            ang = -off * 3.2
+            bend = off * min(1.0, 6 / max(1, n - 1))
+            y = HAND_Y + bend * bend * 5
+            ang = -bend * 3.2
             r = pygame.Rect(0, 0, CARD_W, int(CARD_W * RATIO))
             r.midtop = (int(x), int(y))
             out.append((r, ang))
@@ -270,10 +271,14 @@ class BattleScene(Scene):
 
     def cast(self, card_id: str, q: Quality, preferred: Optional[CardInst] = None) -> bool:
         b = self.battle
-        inst = preferred if preferred and preferred.card_id == card_id and preferred in b.hand \
-            and b.can_play(preferred)[0] else b.find_in_hand(card_id)
-        if inst is None:
-            return False
+        if preferred is not None:
+            if preferred.card_id != card_id or not b.can_play(preferred)[0]:
+                return False
+            inst = preferred
+        else:
+            inst = b.find_in_hand(card_id)
+            if inst is None:
+                return False
         if not (0 <= self.target < len(b.enemies)) or not b.enemies[self.target].alive:
             alive = [i for i, e in enumerate(b.enemies) if e.alive]
             self.target = alive[0] if alive else 0
@@ -299,8 +304,9 @@ class BattleScene(Scene):
             if not s["alive"]:
                 s["fade"] = max(0.0, s["fade"] - dt * 1.5)
         if self.wait > 0:
-            self.wait -= dt
-            return
+            self.wait = max(0.0, self.wait - dt)
+            if self.wait > 0:
+                return
         while self.queue and self.wait <= 0:
             self.wait = self.play_event(self.queue.pop(0))
         if not self.queue and self.wait <= 0:
@@ -337,7 +343,6 @@ class BattleScene(Scene):
         if t == "turn":
             if ev["who"] == "player":
                 self.hand_visible = True
-                self.sync()
                 self.banners.append(Banner(f"Turn {ev['turn']}", (60, 110, 120), "Your turn - draw your cards!", 1.0))
                 return 0.5
             self.banners.append(Banner("Enemy Turn", settings.RED_DARK, "", 0.9))

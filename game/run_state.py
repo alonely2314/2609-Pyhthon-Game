@@ -130,9 +130,19 @@ class RunState:
     def add_card(self, card_id: str):
         self.deck.append(card_id)
 
-    def remove_card(self, card_id: str):
-        if card_id in self.deck and len(self.deck) > B.MIN_DECK_SIZE:
-            self.deck.remove(card_id)
+    def removal_error(self, price: int) -> str:
+        if price < 0 or self.gold < price:
+            return "Not enough gold."
+        if len(self.deck) <= B.MIN_DECK_SIZE:
+            return f"Keep at least {B.MIN_DECK_SIZE} cards in your deck."
+        return ""
+
+    def remove_card(self, card_id: str, price: int = 0) -> bool:
+        if self.removal_error(price) or card_id not in self.deck:
+            return False
+        self.deck.remove(card_id)
+        self.gold -= price
+        return True
 
     def apply_event(self, effect: str, arg: int) -> Tuple[str, Optional[str]]:
         """Resolve an event option; returns (result text, follow-up). Follow-up: None / 'remove_card' / 'fight'."""
@@ -155,9 +165,9 @@ class RunState:
             self.add_card(cid)
             return f"Lost {arg} HP, but learned a {CARDS[cid].name} card.", None
         if effect == "remove_card":
-            if self.gold < arg:
-                return "Not enough gold... the painter shakes his head.", None
-            self.gold -= arg
+            error = self.removal_error(arg)
+            if error:
+                return error, None
             return "Choose a card to remove.", "remove_card"
         if effect == "gamble":
             if self.rng.random() < B.EVENT_CHEST_GOLD_CHANCE:

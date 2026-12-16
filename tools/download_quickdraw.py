@@ -20,9 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from config import settings                              # noqa: E402
-from game.data.cards import CARD_CATEGORIES              # noqa: E402
 from game.data.enemies import ENEMY_CATEGORIES           # noqa: E402
-from game.data.relics import RELIC_CATEGORIES            # noqa: E402
+from game.recognition import QUICKDRAW_CATEGORIES, SCRIBBLE  # noqa: E402
 
 BASE = "https://storage.googleapis.com/quickdraw_dataset/full"
 UA = {"User-Agent": "doodle-quest-downloader/1.0"}
@@ -51,13 +50,23 @@ def download_strokes(category: str, max_bytes: int, force: bool = False) -> Path
 
 
 def download_bitmap(category: str) -> Path:
-    """Download a full numpy_bitmap, resumable (.part file)."""
+    """Download a full numpy_bitmap, or build the local rejection class."""
     out = settings.QD_BITMAPS / f"{category}.npy"
     if out.exists():
         print(f"  [skip] {out.name} already exists")
         return out
     part = out.with_suffix(".npy.part")
     part.parent.mkdir(parents=True, exist_ok=True)
+    if category == SCRIBBLE:
+        import numpy as np
+        from game.recognition.scribbles import make_scribbles
+        if not (settings.QD_STROKES / "squiggle.ndjson").exists():
+            download_strokes("squiggle", 5_000_000)
+        with part.open("wb") as f:
+            np.save(f, make_scribbles(44000))
+        part.replace(out)
+        print(f"  [generated] {out.name}  44000 drawings")
+        return out
     start = part.stat().st_size if part.exists() else 0
     headers = dict(UA)
     if start:
@@ -86,13 +95,16 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="download the stroke subset again")
     a = p.parse_args(argv)
 
-    cats = a.only or sorted(set(CARD_CATEGORIES) | set(ENEMY_CATEGORIES) | set(RELIC_CATEGORIES))
+    cats = a.only or sorted(set(QUICKDRAW_CATEGORIES) | set(ENEMY_CATEGORIES) | {SCRIBBLE})
     print(f"stroke subset -> {settings.QD_STROKES}")
     for c in cats:
-        download_strokes(c, a.bytes, a.force)
+        if c == SCRIBBLE:
+            download_strokes("squiggle", 5_000_000, a.force)
+        else:
+            download_strokes(c, a.bytes, a.force)
     if a.bitmaps:
         print(f"full bitmaps -> {settings.QD_BITMAPS}")
-        for c in (a.only or sorted(set(CARD_CATEGORIES) | set(RELIC_CATEGORIES))):
+        for c in (a.only or [*QUICKDRAW_CATEGORIES, SCRIBBLE]):
             download_bitmap(c)
     print("Done.")
 
