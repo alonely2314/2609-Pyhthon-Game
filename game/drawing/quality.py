@@ -1,8 +1,7 @@
-"""Three quality ratings after each drawing + their bonuses.
+"""Grade drawings for likeness, fluency and composition.
 
-    Likeness     similarity from the model            -> value multiplier (damage / Block / Snowman HP)
-    Fluency      economical strokes + drawing speed   -> proc chance bonus; cards without a chance effect get +N per hit
-    Composition  good size and centered               -> extra Block
+Likeness scales the card value. Fluency improves the chance of an effect
+or adds a flat bonus. Composition grants extra Block.
 """
 from __future__ import annotations
 
@@ -13,8 +12,6 @@ from config.balance import (COMPOSITION_TIERS, FLUENCY_TIERS, FLUENCY_TIME_LIMIT
                             GRADES, HOURGLASS_SECONDS, LIKENESS_TIERS)
 from game.data.cards import CardDef
 from game.recognition.base import Drawing
-
-# the tiers (threshold, label, bonus) are set in config/balance.py
 
 
 @dataclass
@@ -32,7 +29,7 @@ class Quality:
     dims: List[QualityDim] = field(default_factory=list)
     multiplier: float = 1.0      # Likeness: main value multiplier
     chance_bonus: float = 0.0    # Fluency: proc chance bonus
-    flat_bonus: int = 0          # Fluency: +N per hit for cards without a chance effect
+    flat_bonus: int = 0          # Fluency bonus for cards with no chance roll
     extra_block: int = 0         # Composition: extra Block
     grade: str = "B"
     overall: float = 0.5
@@ -83,19 +80,19 @@ def composition_score(drawing: Drawing) -> float:
 
 def evaluate(drawing: Drawing, similarity: float, card: Optional[CardDef], ref_strokes: float,
              relics: Sequence[str] = ()) -> Quality:
-    """card=None: not a card (a relic), only grade it with no card bonus. relics: relics that affect grading (Feather / Hourglass)."""
+    """Grade a card or, when card is None, a relic attempt."""
     q = Quality()
     has_chance = card is not None and any(p < 1.0 for p in card.chances.values())
 
     s1 = _clip(similarity)
     i1, t1 = _tier(s1, LIKENESS_TIERS)
     q.multiplier = t1[2]
-    scales = card is not None and (card.kind != "skill" or card.heal > 0)   # Inspiration / Coffee have no value to scale
+    scales = card is not None and (card.kind != "skill" or card.heal > 0)   # Inspiration and Coffee grant fixed AP.
     q.dims.append(QualityDim("likeness", "Likeness", s1, t1[1], f"Values x{t1[2]:.2f}" if scales else "", i1))
 
     s2 = fluency_score(drawing, ref_strokes, HOURGLASS_SECONDS if "hourglass" in relics else FLUENCY_TIME_LIMIT)
     i2, t2 = _tier(s2, FLUENCY_TIERS)
-    if "feather" in relics and i2 > 0:                    # relic: Feather, Fluency one tier higher
+    if "feather" in relics and i2 > 0:                    # Feather raises the fluency tier.
         i2 -= 1
         t2 = FLUENCY_TIERS[i2]
         s2 = max(s2, t2[0])

@@ -1,4 +1,4 @@
-"""Main loop + scene stack."""
+"""Run the Pygame event loop and manage the scene stack."""
 from __future__ import annotations
 
 from typing import List
@@ -19,7 +19,6 @@ class App:
         self.run = None          # the current RunState
         self.running = True
 
-    # ---------------------------------------------------------- scene stack
     @property
     def top(self):
         return self.stack[-1] if self.stack else None
@@ -47,7 +46,6 @@ class App:
         self.stack = []
         self.push(scene)
 
-    # ---------------------------------------------------------- flow
     def goto_map(self):
         from game.scenes.map_scene import MapScene
         self.reset(MapScene(self))
@@ -65,7 +63,6 @@ class App:
         elif kind == g.REST:
             self.reset(RestScene(self))
 
-    # ---------------------------------------------------------- main loop
     def main(self, first_scene):
         self.push(first_scene)
         while self.running and self.stack:

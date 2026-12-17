@@ -235,8 +235,10 @@ class SceneTests(unittest.TestCase):
         scene.queue.clear()
         e = b.enemies[0]
         old_hp = e.hp
-        b.pending.append((e, 12, "boomerang"))
-        b.block_carry = 6
+        b.pending.append((e, B.CARDS["boomerang"]["delayed"][0], "boomerang"))
+        shield = B.CARDS["wheel"]
+        carry = int(shield["block"] * shield["block_carry"])
+        b.block_carry = carry
         b.start_player_turn()
         scene.queue = b.pop_events()
         scene.update(0.01)
@@ -245,12 +247,12 @@ class SceneTests(unittest.TestCase):
             for _ in range(100):
                 scene.update(0.05)
                 self.assertIn(scene.shown["e0"]["hp"], (old_hp, e.hp))
-                self.assertIn(scene.shown["player"]["block"], (0, 6))
+                self.assertIn(scene.shown["player"]["block"], (0, carry))
                 if not scene.busy:
                     break
         self.assertFalse(scene.busy)
         self.assertEqual(scene.shown["e0"]["hp"], e.hp)
-        self.assertEqual(scene.shown["player"]["block"], 6)
+        self.assertEqual(scene.shown["player"]["block"], carry)
 
     def test_last_wait_syncs_before_unlocking_input(self):
         scene = BattleScene(self.app, enemies=("spider",))

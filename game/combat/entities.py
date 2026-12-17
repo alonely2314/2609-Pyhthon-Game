@@ -1,4 +1,4 @@
-"""Combat units: player, snowman, enemies."""
+"""Combat state for the player, summoned snowman and enemies."""
 from __future__ import annotations
 
 import random
@@ -24,7 +24,7 @@ class Player(Unit):
     def __init__(self, name: str, hp: int, max_hp: int, character: str):
         super().__init__(name, hp, max_hp)
         self.character = character
-        self.st = Statuses()          # the player's own statuses (enemies don't apply any yet; used by Coffee's "remove debuffs")
+        self.st = Statuses()          # Coffee clears the player's debuffs.
 
 
 class Snowman(Unit):
@@ -53,7 +53,7 @@ class Enemy(Unit):
         self.intent = pat[self._i]
 
     def hit_damage(self, base: int) -> int:
-        """Actual damage of one hit: scaled value + Strength, times CHILL_DAMAGE_MULT when Chilled (rounded down)."""
+        """Scale the base hit, add Strength, then apply Chill and round down."""
         dmg = round(base * self.dmg_scale) + self.st.strength
         if self.st.chill:
             dmg = int(dmg * CHILL_DAMAGE_MULT)

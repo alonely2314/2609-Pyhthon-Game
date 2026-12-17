@@ -5,13 +5,13 @@
 如果 Ubuntu-24.04 里已有 `~/tf-gpu` 训练环境，可在项目根目录的 PowerShell 里直接运行以下命令。即使提示符显示 `(.venv)`，启动脚本也会使用 WSL 中的 Python。
 
 ```powershell
-# 只检查数据
+# Validate the data without starting training.
 .\train_wsl.bat --check-data
 
-# 小规模试跑一轮
+# Run one trial epoch.
 .\train_wsl.bat --quick
 
-# 正式训练，最多 30 轮
+# Train for up to 30 epochs.
 .\train_wsl.bat
 ```
 
@@ -66,16 +66,16 @@ python -c "import tensorflow as tf; print(tf.__version__); print(tf.config.list_
 仍在同一 Miniconda/Anaconda Prompt，项目根目录执行：
 
 ```bat
-rem 验证本地全部类别数据和划分，不启动训练。
+rem Check all categories and splits without starting training.
 train_windows.bat --check-data
 
-rem 先测试：每类训练 2000 张，验证和测试各 300 张，1 轮。
+rem One epoch with 2000 training, 300 validation and 300 test images per class.
 train_windows.bat --quick
 
-rem 小规模验证：每类训练 6000 张，5 轮。
+rem Five epochs with 6000 training images per class.
 train_windows.bat --per-class 6000 --val 1000 --test 1000 --epochs 5
 
-rem 正式训练：每类训练 40000 张，验证和测试各 2000 张，最多 30 轮。
+rem Up to 30 epochs with 40000 training, 2000 validation and 2000 test images per class.
 train_windows.bat
 ```
 
@@ -119,10 +119,10 @@ python -c "from game.recognition import ALL_CATEGORIES; from tools.download_quic
 中断后从最近完整保存的一轮恢复，当前未保存的一轮会重跑。把示例目录换成实际输出的目录：
 
 ```bat
-rem 默认正式训练的恢复。
+rem Resume a run that used the defaults.
 train_windows.bat --resume "training_runs\20261212-160000"
 
-rem 5 轮小规模训练的恢复：必须保留原参数。
+rem Resume the five-epoch trial with its original settings.
 train_windows.bat --per-class 6000 --val 1000 --test 1000 --epochs 5 --resume "training_runs\20261212-161000"
 ```
 

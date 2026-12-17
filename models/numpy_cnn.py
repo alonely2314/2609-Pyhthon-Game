@@ -1,14 +1,7 @@
-"""纯 numpy 的 CNN 推理：读取 tools/train_model.py 导出的 models/weights/doodle_cnn.npz。
+"""Run the exported CNN in NumPy.
 
-游戏这边不需要装 TensorFlow。训练时（TensorFlow）和这里用的是同一个网络结构：
-导出时把 BatchNorm 折叠进卷积的权重和偏置，并把每一层写进 npz 的 "arch"（JSON），这里按顺序执行。
-
-arch 里的操作：
-    {"op": "conv", "k": "conv0"}       3x3 卷积（same padding）+ 偏置 + ReLU（BN 已折叠）
-    {"op": "pool"}                      2x2 最大池化
-    {"op": "gap"}                       全局平均池化
-    {"op": "dense", "k": "embed", "relu": true}   全连接（这一层的输出 = 特征向量 embedding）
-    {"op": "dense", "k": "logits", "relu": false} 输出层
+The archive stores layer order in 'arch'. The exporter folds batch
+normalization into the convolution weights and biases.
 """
 from __future__ import annotations
 
@@ -21,7 +14,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 
 def _conv3x3(x: np.ndarray, w: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """x (N, H, W, Cin)，w (3, 3, Cin, Cout)（Keras 的排列），same padding。"""
+    """Apply a (3, 3, Cin, Cout) kernel to NHWC input with same padding."""
     n, h, wd, cin = x.shape
     xp = np.pad(x, ((0, 0), (1, 1), (1, 1), (0, 0)))
     patches = sliding_window_view(xp, (3, 3), axis=(1, 2))          # (N, H, W, Cin, 3, 3)
@@ -41,15 +34,15 @@ class NumpyCNN:
         self.arch: List[Dict] = json.loads(str(z["arch"]))
         self.categories: List[str] = json.loads(str(z["categories"]))
         self.w = {k: z[k].astype(np.float32) for k in z.files if k.endswith(("_w", "_b"))}
-        # 相似度校准：特征与类别中心的余弦相似度，lo = 别的类别的中位数（≈ 乱画），hi = 本类 85% 分位（≈ 画得很好）
-        self.centroids = z["centroids"].astype(np.float32)        # (C, D)，已 L2 归一化
+        self.centroids = z["centroids"].astype(np.float32)  # One unit vector per class.
         self.lo = z["sim_lo"].astype(np.float32)
         self.hi = z["sim_hi"].astype(np.float32)
         self.meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
 
     def forward(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        """x (N, 28, 28) float32 0~1 -> (logits (N, C), embedding (N, D))。"""
-        with np.errstate(all="ignore"):              # macOS 上 numpy 2.0 的 matmul 会误报溢出警告
+        """Return logits (N, C) and embeddings (N, D) for N 28x28 images in [0, 1]."""
+        # NumPy 2.0 on macOS can report spurious overflows in matrix products.
+        with np.errstate(all="ignore"):
             return self._forward(x)
 
     def _forward(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -74,7 +67,7 @@ class NumpyCNN:
         return h, emb
 
     def similarity(self, emb: np.ndarray) -> np.ndarray:
-        """embedding (N, D) -> 每个类别的相似度 (N, C)，0~1。"""
+        """Scale cosine similarities to [0, 1] using the bounds for each class."""
         e = emb / (np.linalg.norm(emb, axis=1, keepdims=True) + 1e-9)
         with np.errstate(all="ignore"):
             cos = e @ self.centroids.T

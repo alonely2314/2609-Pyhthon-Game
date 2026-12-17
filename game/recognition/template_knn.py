@@ -1,9 +1,7 @@
-"""Placeholder recognizer: Quick, Draw! template matching (k nearest neighbours, zero training).
+"""Match drawings against cached Quick, Draw! templates.
 
-Lets the whole "draw -> recognize -> play card" loop run before your model is trained.
-    1. For each category, a few hundred doodles that Google recognized serve as templates (data/quickdraw/simplified/)
-    2. Cosine similarity between the player's drawing and every template; mean of the k best per category = category score
-    3. softmax(category scores) = probabilities; held-out samples calibrate a 0~1 "similarity"
+Each class score averages its k highest cosine similarities. Held-out
+samples set the score range for the Likeness grade.
 """
 from __future__ import annotations
 
@@ -52,7 +50,6 @@ class TemplateRecognizer(Recognizer):
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 np.savez_compressed(cache, X=self.X, y=self.y, lo=self.lo, hi=self.hi, key=json.dumps(key))
 
-    # ---------------------------------------------------------- build / cache
     def _load_cache(self, cache: Optional[Path], key) -> bool:
         if not cache or not cache.exists():
             return False
@@ -88,14 +85,13 @@ class TemplateRecognizer(Recognizer):
                     break
         self.X = np.stack(feats).astype(np.float32)
         self.y = np.asarray(ys, dtype=np.int32)
-        # calibration: lo = median score of other categories' drawings on this category (~ scribbles), hi = 85th percentile of real drawings of this category (~ drawn very well)
+        # Use the same out-of-class median and in-class 85th percentile as the CNN.
         S = np.stack([self._class_scores(v) for v in held])          # (n_held, C)
         hy = np.asarray(held_y)
         C = len(self.categories)
         self.lo = np.array([np.median(S[hy != c, c]) for c in range(C)], dtype=np.float32)
         self.hi = np.array([np.percentile(S[hy == c, c], 85) for c in range(C)], dtype=np.float32)
 
-    # ---------------------------------------------------------- inference
     def _class_scores(self, f: np.ndarray) -> np.ndarray:
         with np.errstate(all="ignore"):
             sims = self.X @ f

@@ -1,4 +1,4 @@
-"""Title + character select + map length select; plus the loading screen at startup."""
+"""Load game assets and handle character and map selection."""
 from __future__ import annotations
 
 import math
@@ -118,7 +118,7 @@ def _faint(img):
 
 
 class LoadingScene(Scene):
-    """First launch builds the recognition templates, picks reference drawings and paints the backgrounds (cached afterwards). One step per frame, with progress."""
+    """Load the recognizer and artwork one step per frame so progress stays visible."""
     def __init__(self, app):
         super().__init__(app)
         from game.data.cards import CARD_CATEGORIES, CARDS

@@ -1,7 +1,7 @@
-"""Reference drawings: for each Quick, Draw! category pick the most "typical" human doodle, used for card art / enemy art / drawing demos.
+"""Select reference drawings for the cards, enemies and drawing pad.
 
-How: take drawings that were recognized, limit the stroke count (too few gives no hint, too many is messy),
-and pick the one closest to the category's mean image (= how most people draw it). Cached in data/cache/reference.json.
+Rank Quick, Draw! samples by similarity to the category mean. The boomerang
+uses a fixed outline so the animation and drawing guide share a single stroke.
 """
 from __future__ import annotations
 
@@ -16,14 +16,23 @@ from game.recognition.template_knn import iter_samples
 
 CACHE_FILE = settings.CACHE / "reference.json"
 CACHE_VERSION = 8
-# desired stroke-count range per category: cards should be simple to draw, enemies more detailed
+# Keep cards simple enough to copy. Monster art can use more detail.
 STROKE_RANGE = {"card": (1, 6), "monster": (4, 12)}
-# hand-picked: enemies are sorted by "typicality" (5~14 strokes) and we take the Nth; the top ones are sometimes not distinctive enough
+# Zero-based ranks override the top match when another outline is clearer.
 MONSTER_PICK = {"scorpion": 3, "dragon": 6, "bat": 5, "octopus": 1, "spider": 1, "crab": 2}
-# same for cards: sorted by "typicality - stroke-count deviation", take the Nth (the clearest, easiest to copy)
+# Card ranks include the stroke-count penalty.
 CARD_PICK = {"campfire": 9, "snowflake": 9, "cannon": 7, "rain": 4, "sword": 2,
              "key": 1, "bandage": 4, "feather": 4, "candle": 2,          # relics
              "axe": 5, "light bulb": 2, "coffee cup": 2, "syringe": 4}  # shop cards
+
+# A single closed outline, starting at the left tip. Use the same stroke on
+# the card, in the drawing demo and for both legs of the returning projectile.
+BOOMERANG = [
+    [[21, 7, 0, 2, 12, 28, 49, 73, 88, 101, 115, 155, 218, 247, 254, 255, 249,
+      240, 228, 189, 142, 118, 103, 93, 81, 61, 41, 32, 21],
+     [187, 182, 167, 148, 114, 76, 42, 12, 2, 0, 2, 22, 67, 93, 103, 115, 124,
+      130, 129, 104, 74, 64, 63, 71, 89, 134, 176, 184, 187]]
+]
 
 _cache: Optional[Dict] = None
 
@@ -48,7 +57,7 @@ def _pick(category: str, style: str, scan: int = 800) -> Dict:
     mean /= np.linalg.norm(mean)
     with np.errstate(all="ignore"):
         score = F @ mean
-    # the more typical the better, with a stroke count close to how most people draw it (cards) / a bit more detail (enemies)
+    # Hand-picked monsters use the raw similarity ranking.
     if manual:
         best = int(np.argsort(-score)[MONSTER_PICK[category]])
         return {"drawing": samples[best], "median_strokes": float(np.median(counts)), "style": style}
@@ -74,7 +83,9 @@ def _load() -> Dict:
 
 
 def get_reference(category: str, style: str = "card") -> Dict:
-    """Returns {"drawing": [[xs],[ys]]..., "median_strokes": 3.0}."""
+    """Return the reference strokes, style and median stroke count used for grading."""
+    if category == "boomerang" and style == "card":
+        return {"drawing": BOOMERANG, "median_strokes": 1.0, "style": style}
     items = _load()
     key = f"{style}:{category}"
     if key not in items:

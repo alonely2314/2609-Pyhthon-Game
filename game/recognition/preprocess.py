@@ -1,7 +1,4 @@
-"""Stroke preprocessing: player strokes / Quick, Draw! strokes -> common format -> bitmap / feature vector.
-
-Player drawings and dataset samples must go through the same pipeline, or recognition accuracy drops noticeably.
-"""
+"""Convert player input and Quick, Draw! samples to the same bitmap format."""
 from __future__ import annotations
 
 from typing import List, Sequence, Tuple
@@ -41,7 +38,7 @@ def rdp(points: Sequence[XY], eps: float) -> List[XY]:
 
 
 def to_quickdraw_format(strokes: Sequence[Sequence[XY]], eps: float = 2.0) -> List[List[List[int]]]:
-    """Align to the top-left -> scale uniformly to 0..255 -> RDP simplify. Matches the official simplified data processing."""
+    """Align strokes at the origin, scale the longest side to 255 and simplify with RDP."""
     strokes = [s for s in strokes if len(s) > 1]
     if not strokes:
         return []
@@ -61,7 +58,7 @@ def to_quickdraw_format(strokes: Sequence[Sequence[XY]], eps: float = 2.0) -> Li
 
 def strokes_to_bitmap(qd: Sequence[Sequence[Sequence[int]]], size: int = 28, center: bool = True,
                       line: int = 14, margin: float = 0.06) -> np.ndarray:
-    """Quick, Draw! strokes -> size x size uint8 (white lines on black). Drawn on a 256 canvas first, then downscaled with antialiasing."""
+    """Render at 256x256 and downsample to smooth the stroke edges."""
     W = 256
     img = Image.new("L", (W, W), 0)
     if qd:
@@ -87,7 +84,7 @@ def strokes_to_bitmap(qd: Sequence[Sequence[Sequence[int]]], size: int = 28, cen
 
 
 def feature_vector(bitmap: np.ndarray, blur: float = 1.0) -> np.ndarray:
-    """28x28 -> Gaussian blur -> flatten -> L2 normalize (for template matching; the blur makes matching more tolerant of position offsets)."""
+    """Blur to tolerate small shifts, then flatten and L2-normalize for matching."""
     img = Image.fromarray(bitmap)
     if blur:
         img = img.filter(ImageFilter.GaussianBlur(blur))

@@ -1,8 +1,7 @@
-"""Map screen (reference image 1): parchment map + dashed paths + legend + pen tools in the bottom-left.
+"""Handle travel, route planning and drawing on the map.
 
-    left-click an adjacent node        travel there and enter it
-    left / right-click a distant node  plan a route (gold dashed line); clicking the planned end again undoes the last step
-    quill / eraser / broom             doodle marks on the map / erase / clear
+Only a direct neighbor can be entered. In view-only mode the player
+can still plan routes and mark the map.
 """
 from __future__ import annotations
 
@@ -51,7 +50,6 @@ class MapScene(Scene):
             self.buttons.append(Button((20, 470, 182, 56), "Back", lambda: self.app.pop(self), "red", 24,
                                        hotkey=pygame.K_ESCAPE))
 
-    # ---------------------------------------------------------- coordinates
     def pos(self, nid: int) -> Tuple[int, int]:
         n = self.run.map.nodes[nid]
         return int(AREA.x + n.x * AREA.w), int(AREA.y + n.y * AREA.h)
@@ -75,7 +73,6 @@ class MapScene(Scene):
     def from_norm(self, p):
         return (PAPER.x + p[0] * PAPER.w, PAPER.y + p[1] * PAPER.h)
 
-    # ---------------------------------------------------------- actions
     def clear_plan(self):
         self.run.planned = []
 
@@ -166,7 +163,6 @@ class MapScene(Scene):
                 self.run.move_to(nid)
                 self.app.enter_node(kind)
 
-    # ---------------------------------------------------------- drawing
     def draw(self, surf):
         surf.blit(ASSETS.bg("cave"), (0, 0))
         surf.blit(ASSETS.paper(PAPER.w, PAPER.h, settings.PAPER_MAP, seed=21, torn=10, burn=0.45), PAPER.topleft)

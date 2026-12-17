@@ -1,8 +1,7 @@
-"""Card definitions (from the design doc "General rules / Hunter / Mage").
+"""Map each playable card to a drawing label, rules and display text.
 
-Each card = one Quick, Draw! category. The player draws that category, the model recognizes it, and the card is played.
-Numbers (cost / damage / Block / chances ...) are set in CARDS in config/balance.py; this file only holds names, rule flags, card text and drawing tips.
-{hit}, {total} etc. in the card text are replaced with the numbers from balance. Effects are resolved in game/combat/battle.py.
+Card descriptions use values from config.balance.CARDS. The battle
+engine resolves the effects when the player confirms the drawing.
 """
 import math
 from dataclasses import dataclass, field
@@ -13,22 +12,22 @@ from config import balance as B
 
 @dataclass(frozen=True)
 class CardDef:
-    id: str                      # unique id (= the name used in decks)
+    id: str                      # Deck identifier
     name: str                    # display name
     owner: str                   # "hunter" / "mage" / "any" (shared)
     category: str                # Quick, Draw! category name (model label)
-    draw_word: str               # "what to draw" hint on the card (English category name)
+    draw_word: str               # Drawing prompt on the card
     cost: int
     kind: str                    # attack / defend / summon / skill
     element: str                 # color & elemental reactions
     hits: Tuple[int, ...] = ()   # damage of each hit dealt right away
-    delayed: Tuple[int, ...] = ()  # damage dealt at the start of next turn (second part of a two-stage attack)
+    delayed: Tuple[int, ...] = ()  # Damage due at the start of the next turn.
     aoe: bool = False            # hits every enemy
     block: int = 0
     block_carry: float = 0.0     # fraction of Block kept next turn
     summon_hp: int = 0
     once_per_turn: bool = False
-    chances: Dict[str, float] = field(default_factory=dict)   # status -> chance to apply
+    chances: Dict[str, float] = field(default_factory=dict)   # Probability of each status effect
     desc: str = ""
     tips: Tuple[str, ...] = ()   # drawing tips (card face + drawing pad)
     pierce: bool = False         # ignores Armor and Block
@@ -37,7 +36,7 @@ class CardDef:
     shop_only: bool = False      # only sold in the shop (never in battle rewards / chests / events)
     price: int = 0               # shop price for shop-only cards (0 = regular card, priced by SHOP_CARD_PRICE)
     heal: int = 0                # skill: restore HP
-    cleanse: bool = False        # skill: remove your own debuffs
+    cleanse: bool = False        # Clear the player's debuffs.
     exhaust: bool = False        # removed for the rest of the battle when played (not discarded)
     set_aside: bool = False      # delay discarding this copy until the turn ends
 
@@ -46,13 +45,13 @@ CARDS: Dict[str, CardDef] = {}
 
 
 def _desc_fields(s: dict) -> dict:
-    """Placeholders available in card text."""
+    """Compute the values used to format card descriptions."""
     hits, delayed = tuple(s.get("hits", ())), tuple(s.get("delayed", ()))
     block = s.get("block", 0)
     f = dict(
-        hit=hits[0] if hits else 0,                 # first hit
-        n=len(hits),                                # number of hits
-        total=sum(hits) + sum(delayed),             # total damage
+        hit=hits[0] if hits else 0,
+        n=len(hits),
+        total=sum(hits) + sum(delayed),
         later=delayed[0] if delayed else 0,         # damage next turn
         block=block,
         keep=math.floor(block * s.get("block_carry", 0.0)),   # Block kept next turn
@@ -61,7 +60,7 @@ def _desc_fields(s: dict) -> dict:
         draw=s.get("draw", 0),
         heal=s.get("heal", 0),
     )
-    for status, p in s.get("chances", {}).items():  # {burn} {stun} {paralyze} {wet} = chance in percent
+    for status, p in s.get("chances", {}).items():  # Card text uses whole percentages.
         f[status] = round(p * 100)
     return f
 
@@ -78,7 +77,7 @@ def _add(id: str, name: str, owner: str, category: str, kind: str, element: str,
         desc=desc.format(**_desc_fields(s)), tips=tips, **flags)
 
 
-# ============================================================== Hunter
+# Hunter
 _add("sword", "Sword", "hunter", "sword", "attack", "steel",
      "Deal {hit} damage.\nCan be chained.",
      ("A long vertical line (blade)", "A short crossbar near the bottom", "A small handle with a round end"))
@@ -98,7 +97,7 @@ _add("wheel", "Shield", "hunter", "wheel", "defend", "shield",
      "Gain {block} Block.\nKeep {keep} next turn.",
      ("One big circle", "A small circle in the center", "Spokes from the center outward"))
 
-# ============================================================== Mage
+# Mage
 _add("fire", "Fire", "mage", "campfire", "attack", "fire",
      "Deal {hit} damage.\nApply 1 Burn.",
      ("Two crossed logs at the bottom", "Spiky flames on top", "A smaller flame inside"))
@@ -118,7 +117,7 @@ _add("snowman", "Snowman", "mage", "snowman", "summon", "snow",
      "Summon a {hp} HP Snowman\n(max 1) to take hits.\nBreaks: attacker Wet.",
      ("A big circle at the bottom", "A smaller circle on top", "Eyes, a nose and stick arms"))
 
-# ============================================================== shop only (needs the Key relic)
+# Shop exclusives
 _add("axe", "Axe", "hunter", "axe", "attack", "steel",
      "Deal {hit} damage.\nIgnores Armor\nand Block.",
      ("A long straight handle", "A wide blade at the top", "Curve the cutting edge"),

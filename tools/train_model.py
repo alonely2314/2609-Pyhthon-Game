@@ -1,24 +1,12 @@
-"""训练手绘识别模型（TensorFlow / Keras），导出给游戏用。
+"""Train the drawing classifier with Keras and export it for NumPy inference.
 
-    python tools/train_model.py                      # 默认：每类 4 万张，最多 25 轮
-    python tools/train_model.py --per-class 80000    # 数据更多，更准，更慢
-    python tools/train_model.py --quick              # 冒烟测试：每类 2000 张、1 轮，确认环境没问题
+Prepare the bitmaps with python tools/download_quickdraw.py --bitmaps.
+The default export replaces models/weights/doodle_cnn.npz. Use a separate
+output directory for a trial run, e.g.
 
-数据：data/quickdraw/numpy_bitmap/{类别}.npy（python tools/download_quickdraw.py --bitmaps 下载）
-类别：game/recognition/__init__.py 的 ALL_CATEGORIES（全部卡牌 + 遗物 + 随机涂鸦）。
+    python tools/train_model.py --quick --out training_runs/quick
 
-模型（约 16 万参数，28x28 灰度输入）：
-    [数据增强：随机旋转 / 平移 / 缩放，只在训练时生效]
-    Conv32-BN-ReLU  Conv32-BN-ReLU  MaxPool      28 -> 14
-    Conv64-BN-ReLU  Conv64-BN-ReLU  MaxPool      14 -> 7
-    Conv128-BN-ReLU                              7x7
-    GlobalAveragePooling -> Dropout -> Dense128-ReLU（特征 embedding）-> Dropout -> Dense(类别数)
-
-输出（models/weights/）：
-    doodle_cnn.npz        游戏读取的权重：BN 折叠进卷积，纯 numpy 推理（models/numpy_cnn.py），游戏端不需要 TensorFlow
-                          另含相似度校准：每类的特征中心 + lo/hi（和模板识别器同样的校准方法）
-    doodle_cnn.keras      完整 Keras 模型（TF 2.10 下为 .h5），继续训练 / 分析用
-    train_report.json     准确率、各类别准确率、最容易混淆的类别、训练曲线
+The output directory also contains the Keras model and train_report.json.
 """
 from __future__ import annotations
 
@@ -40,12 +28,11 @@ from game.data.cards import cards_of                          # noqa: E402
 from game.recognition import ALL_CATEGORIES, SCRIBBLE         # noqa: E402
 from game.recognition.scribbles import make_scribbles         # noqa: E402
 
-BLOCKS = ((32, 32), (64, 64), (128,))      # 每组卷积的通道数；每组之后 2x2 池化（最后一组除外）
-EMBED = 128                                # 特征向量维度（相似度用）
+BLOCKS = ((32, 32), (64, 64), (128,))  # Filters per layer, with pooling between blocks.
+EMBED = 128  # Embedding size for cosine similarity.
 OUT = settings.MODELS / "weights"
 
 
-# ================================================================ 数据
 def load_bitmaps(directory, category, count):
     path = Path(directory) / f"{category}.npy"
     if category == SCRIBBLE and not path.exists():
@@ -63,7 +50,10 @@ def load_bitmaps(directory, category, count):
 
 
 def sample_indices(arr, category, count, rng, seen):
-    """Share pixel fingerprints across all classes and splits. None reproduces schema 2."""
+    """Exclude duplicate images across classes and splits.
+
+    Pass seen=None to reproduce the original sampling for schema 2 runs.
+    """
     indices = rng.choice(len(arr), count, replace=False)
     if seen is None:
         return indices
@@ -86,7 +76,7 @@ def sample_indices(arr, category, count, rng, seen):
 
 
 def load_data(cats, n_train, n_val, n_test, seed=0):
-    """每个类别随机抽 n_train + n_val + n_test 张，互不重叠。返回 uint8 (N, 28, 28) 和标签。"""
+    """Build disjoint, shuffled splits of uint8 images (N, 28, 28) and integer labels."""
     rng = np.random.default_rng(seed)
     seen = set()
     parts = {"train": ([], []), "val": ([], []), "test": ([], [])}
@@ -99,7 +89,7 @@ def load_data(cats, n_train, n_val, n_test, seed=0):
         for k, v in splits.items():
             parts[k][0].append(v)
             parts[k][1].append(np.full(len(v), ci, dtype=np.int32))
-        print(f"  {c:<12} {len(arr):>7} 张可用  ->  训练 {n_train}  验证 {n_val}  测试 {n_test}")
+        print(f"  {c:<12} {len(arr):>7} available  train {n_train}  val {n_val}  test {n_test}")
     del seen
     out = {}
     for k, (xs, ys) in parts.items():
@@ -109,13 +99,12 @@ def load_data(cats, n_train, n_val, n_test, seed=0):
     return out
 
 
-# ================================================================ 模型
 def build_model(keras, num_classes: int, mixed: bool):
     L = keras.layers
     inp = keras.Input((28, 28, 1), name="bitmap")
-    x = L.Rescaling(1.0 / 255, name="scale")(inp)               # 游戏端在 numpy 里自己除以 255
+    x = L.Rescaling(1.0 / 255, name="scale")(inp)  # The game scales pixels before inference.
     x = keras.Sequential([
-        L.RandomRotation(0.06, fill_mode="constant"),             # ±约 20°
+        L.RandomRotation(0.06, fill_mode="constant"),  # 0.06 of a full turn is 21.6 degrees.
         L.RandomTranslation(0.08, 0.08, fill_mode="constant"),
         L.RandomZoom((-0.12, 0.12), fill_mode="constant"),
     ], name="augment")(x)
@@ -135,8 +124,8 @@ def build_model(keras, num_classes: int, mixed: bool):
     return keras.Model(inp, logits, name="doodle_cnn"), keras.Model(inp, emb, name="doodle_embed")
 
 
-# ================================================================ 导出（BN 折叠 -> npz）
 def export_npz(model, cats, centroids, lo, hi, meta, path: Path):  # noqa: C901
+    """Fold batch normalization into each convolution and save the inference layers."""
     arch, w = [], {}
     for bi, block in enumerate(BLOCKS):
         for li, _ in enumerate(block):
@@ -160,7 +149,11 @@ def export_npz(model, cats, centroids, lo, hi, meta, path: Path):  # noqa: C901
 
 
 def calibrate(embed_model, x, y, num_classes):
-    """特征中心 + 相似度校准（lo = 别的类别在本类上的中位数 ≈ 乱画，hi = 本类 85% 分位 ≈ 画得很好）。"""
+    """Estimate class centroids and cosine similarity bounds on the validation set.
+
+    The lower bound is the median for other classes. The upper bound is
+    the 85th percentile for examples of the target class.
+    """
     e = embed_model.predict(x[..., None], batch_size=1024, verbose=0)
     e /= np.linalg.norm(e, axis=1, keepdims=True) + 1e-9
     cen = np.stack([e[y == c].mean(0) for c in range(num_classes)])
@@ -172,19 +165,18 @@ def calibrate(embed_model, x, y, num_classes):
     return cen, lo, hi
 
 
-# ================================================================ 主流程
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--per-class", type=int, default=40000, help="每类训练张数（默认 40000）")
-    ap.add_argument("--val", type=int, default=2000, help="每类验证张数")
-    ap.add_argument("--test", type=int, default=2000, help="每类测试张数")
+    ap.add_argument("--per-class", type=int, default=40000, help="Training images per class (default 40000)")
+    ap.add_argument("--val", type=int, default=2000, help="Validation images per class")
+    ap.add_argument("--test", type=int, default=2000, help="Test images per class")
     ap.add_argument("--epochs", type=int, default=25)
     ap.add_argument("--batch", type=int, default=512)
     ap.add_argument("--lr", type=float, default=2e-3)
-    ap.add_argument("--mixed-precision", action="store_true", help="混合精度（RTX 显卡更快）")
-    ap.add_argument("--quick", action="store_true", help="冒烟测试：每类 2000 张、1 轮")
+    ap.add_argument("--mixed-precision", action="store_true", help="Train with mixed float16 precision")
+    ap.add_argument("--quick", action="store_true", help="Run one epoch with 2000 training images per class")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", type=Path, default=OUT, help="输出目录（默认 models/weights，游戏会自动读取）")
+    ap.add_argument("--out", type=Path, default=OUT, help="Export directory (default models/weights)")
     a = ap.parse_args(argv)
     if a.quick:
         a.per_class, a.val, a.test, a.epochs = 2000, 300, 300, 1
@@ -197,17 +189,17 @@ def main(argv=None):
             tf.config.experimental.set_memory_growth(g, True)
         except (RuntimeError, ValueError):
             pass
-    print(f"TensorFlow {tf.__version__}  GPU: {[g.name for g in gpus] or '没有（会用 CPU，慢很多）'}")
+    print(f"TensorFlow {tf.__version__}  GPU: {[g.name for g in gpus] or 'none (using CPU)'}")
     if a.mixed_precision:
         keras.mixed_precision.set_global_policy("mixed_float16")
     tf.random.set_seed(a.seed)
 
     cats = list(ALL_CATEGORIES)
     C = len(cats)
-    print(f"\n{C} 个类别，读取数据 {settings.QD_BITMAPS}")
+    print(f"\n{C} classes from {settings.QD_BITMAPS}")
     data = load_data(cats, a.per_class, a.val, a.test, a.seed)
     (xtr, ytr), (xva, yva), (xte, yte) = data["train"], data["val"], data["test"]
-    print(f"训练 {len(xtr)}  验证 {len(xva)}  测试 {len(xte)}\n")
+    print(f"Train {len(xtr)}  val {len(xva)}  test {len(xte)}\n")
 
     model, embed_model = build_model(keras, C, a.mixed_precision)
     model.summary()
@@ -221,9 +213,9 @@ def main(argv=None):
                      epochs=a.epochs, batch_size=a.batch, shuffle=True, verbose=2,
                      callbacks=[keras.callbacks.EarlyStopping(monitor="val_accuracy", patience=4,
                                                               restore_best_weights=True)])
-    print(f"训练用时 {(time.time() - t0) / 60:.1f} 分钟")
+    print(f"Training time: {(time.time() - t0) / 60:.1f} min")
 
-    # ---------------- 评估
+    # Compare all labels first, then restrict predictions to each character's cards and scribble.
     logits = model.predict(xte[..., None], batch_size=1024, verbose=0)
     pred = logits.argmax(1)
     acc = float((pred == yte).mean())
@@ -234,12 +226,12 @@ def main(argv=None):
             conf[(cats[t], cats[p])] = conf.get((cats[t], cats[p]), 0) + 1
     worst = sorted(conf.items(), key=lambda kv: -kv[1])[:10]
     in_game = role_accuracy(cats, logits, yte)
-    print(f"\n测试准确率（{C} 类全选）：{acc:.3f}")
-    print("角色卡牌准确率（含涂鸦拒识）：" + "  ".join(f"{k} {v:.3f}" for k, v in in_game.items()))
-    print("各类别：" + "  ".join(f"{k} {v:.2f}" for k, v in sorted(per_class.items(), key=lambda kv: kv[1])))
-    print("最容易混淆：" + "  ".join(f"{t}->{p} {n}" for (t, p), n in worst))
+    print(f"\nTest accuracy ({C} classes): {acc:.3f}")
+    print("Card accuracy by character (including false rejections): " + "  ".join(f"{k} {v:.3f}" for k, v in in_game.items()))
+    print("Accuracy by class: " + "  ".join(f"{k} {v:.2f}" for k, v in sorted(per_class.items(), key=lambda kv: kv[1])))
+    print("Most frequent errors: " + "  ".join(f"{t}->{p} {n}" for (t, p), n in worst))
 
-    # ---------------- 相似度校准 + 导出
+    # Keep test examples out of similarity calibration.
     cen, lo, hi = calibrate(embed_model, xva, yva, C)
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
@@ -251,11 +243,11 @@ def main(argv=None):
     try:
         model.save(out / "doodle_cnn.keras")
         saved = out / "doodle_cnn.keras"
-    except Exception:                                    # TF 2.10 不支持 .keras 格式
+    except Exception:  # Older Keras versions may require HDF5.
         model.save(out / "doodle_cnn.h5")
         saved = out / "doodle_cnn.h5"
 
-    # ---------------- 校验：numpy 推理和 Keras 结果一致
+    # Check the exported layers against Keras on the same test images.
     from numpy_cnn import NumpyCNN
     net = NumpyCNN(npz)
     n = min(512, len(xte))
@@ -264,14 +256,14 @@ def main(argv=None):
     agree = float((np_logits.argmax(1) == logits[:n].argmax(1)).mean())
     sims = net.similarity(np_emb)
     own = sims[np.arange(n), yte[:n]]
-    print(f"\nnumpy 推理校验：最大误差 {diff:.2e}，预测一致 {agree:.3f}"
-          f"（{'OK' if agree > 0.99 else '不一致！请把输出发给我'}）")
-    print(f"本类相似度中位数 {np.median(own):.2f}（游戏“形似”：>=0.85 Spot On, >=0.60 True to Form, >=0.35 Recognizable）")
+    print(f"\nNumPy vs Keras: max logit error {diff:.2e}, agreement {agree:.3f}"
+          f" ({'OK' if agree > 0.99 else 'prediction mismatch'})")
+    print(f"Median similarity to the true class: {np.median(own):.2f}")
 
     report = dict(meta, per_class=per_class, confusions=[[t, p, n] for (t, p), n in worst],
                   numpy_max_diff=diff, numpy_agree=agree, history={k: [float(v) for v in vs] for k, vs in hist.history.items()})
     (out / "train_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\n已导出：\n  {npz}   <- 把这个文件复制到游戏电脑的 models/weights/\n  {saved}\n  {out / 'train_report.json'}")
+    print(f"\nExported:\n  {npz}  (game weights)\n  {saved}\n  {out / 'train_report.json'}")
 
 
 def role_accuracy(categories, logits, labels):

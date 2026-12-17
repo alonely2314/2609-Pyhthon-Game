@@ -1,9 +1,7 @@
-"""Drawing pad (click a card / press D for free drawing / draw a relic after battle) + grading popup (three quality ratings and bonuses).
+"""Capture strokes and grade card and relic drawings.
 
-Playing a card:  predict among deck categories plus scribble -> match the selected card or redraw
-                 (free draw has no selection)
-                 -> Likeness / Fluency / Composition ratings -> popup -> cast / redraw / cancel
-Relic:           draw -> match the relic's category -> three ratings -> claimed at RELIC_GRADES (one try only)
+A mismatched card can be redrawn without spending AP. A relic allows
+one submission and requires both a matching label and a qualifying grade.
 """
 from __future__ import annotations
 
@@ -34,7 +32,6 @@ RIGHT = pygame.Rect(884, 80, 360, 600)
 INK = (36, 28, 34)
 
 
-# ================================================================ recognition result
 @dataclass
 class Verdict:
     status: str                    # ok / fail / not_in_hand / cant_play / empty
@@ -113,7 +110,6 @@ def effect_preview(d: CardDef, q: Quality) -> str:
     return ", ".join(parts)
 
 
-# ================================================================ drawing pad
 class DrawingPad(Scene):
     overlay = True
 
@@ -144,7 +140,6 @@ class DrawingPad(Scene):
             self.buttons.append(Button((LEFT.x + 196, LEFT.y + 220, 150, 38), "Trace Mode G", self.toggle_ghost,
                                        "teal", 16, pygame.K_g))
 
-    # ---------------------------------------------------------- actions
     def toggle_ghost(self):
         self.ghost = not self.ghost
 
@@ -235,7 +230,6 @@ class DrawingPad(Scene):
         self.demo_t += dt
         self.msg_t = max(0, self.msg_t - dt)
 
-    # ---------------------------------------------------------- drawing
     def draw(self, surf):
         dim(surf, 170)
         surf.blit(ASSETS.paper(CANVAS.w + 36, CANVAS.h + 36, (244, 238, 224), seed=31, torn=8, burn=0.25),
@@ -356,7 +350,7 @@ def judge_relic(run, drawing: Drawing, relic: RelicDef) -> Verdict:
 
 
 class RelicPad(DrawingPad):
-    """Draw a relic after battle: one try only, claimed at RELIC_GRADES. on_done(claimed: bool) is called after the popup closes."""
+    """Report whether the relic was claimed when the grade popup closes."""
 
     def __init__(self, app, relic_id: str, on_done):
         super().__init__(app, None, None)
@@ -397,7 +391,6 @@ def _ghost(category: str) -> pygame.Surface:
     return s
 
 
-# ================================================================ grading popup
 class QualityPopup(Scene):
     overlay = True
     W, H = 760, 540
@@ -475,7 +468,7 @@ class QualityPopup(Scene):
         target = v.chosen.d if v.chosen and not d and v.result and v.result.top != SCRIBBLE else None
         if target:
             cat = target.category
-        # two images: your drawing vs the reference
+        # Compare the submitted drawing with the reference.
         ty = r.y + 82
         surf.blit(ASSETS.paper(170, 170, (248, 244, 232), seed=61, torn=3, burn=0.2), (r.x + 36, ty))
         surf.blit(self.thumb, (r.x + 41, ty + 5))

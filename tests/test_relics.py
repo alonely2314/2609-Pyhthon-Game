@@ -1,10 +1,11 @@
-"""Relic tests: effect numbers, appearance rules, relic drawing judgement, shop.  python -m unittest discover tests"""
+"""Check relic offers, drawing grades, combat effects and shop access."""
 import itertools
 import unittest
 
 from config import settings
 from game.combat.battle import Battle
 from game.combat.entities import Player
+from game.data.characters import CHARACTERS
 from game.drawing.quality import FLUENCY_TIERS, evaluate
 from game.map import generator as g
 from game.recognition import Drawing
@@ -17,7 +18,8 @@ from tests.test_recognition import as_drawing
 
 
 def make(character, enemies, relics=(), roll=0.99):
-    b = Battle(Player("p", 60, 60, character), [], enemies, seed=1, relics=relics)
+    hp = CHARACTERS[character].max_hp
+    b = Battle(Player("p", hp, hp, character), [], enemies, seed=1, relics=relics)
     b.rng = FixedRng(roll)
     for e in b.enemies:
         e.rng = b.rng
@@ -27,31 +29,31 @@ def make(character, enemies, relics=(), roll=0.99):
 
 
 class RelicCombatTests(unittest.TestCase):
-    def test_candle_burn_6_per_stack(self):
+    def test_candle_burn_per_stack(self):
         b = make("hunter", ["snail"], relics=["candle"], roll=0.0)   # roll 0 -> Cannon always Burns
         e = b.enemies[0]
         play(b, "cannon")
-        self.assertEqual(e.st.burn_damage(), 6)
-        self.assertEqual(make("hunter", ["snail"]).enemies[0].st.burn_per, 4)
+        self.assertEqual(e.st.burn_damage(), 3)
+        self.assertEqual(make("hunter", ["snail"]).enemies[0].st.burn_per, 2)
 
     def test_cannon_is_instant_again(self):
         b = make("hunter", ["bat", "bat"], roll=0.0)
         hp = [e.hp for e in b.enemies]
         play(b, "cannon")
-        self.assertEqual([h - e.hp for h, e in zip(hp, b.enemies)], [15, 15])
+        self.assertEqual([h - e.hp for h, e in zip(hp, b.enemies)], [8, 8])
 
-    def test_star_adds_4_to_each_reaction(self):
+    def test_star_adds_damage_to_each_reaction(self):
         plain = make("mage", ["spider"])
         star = make("mage", ["spider"], relics=["star"])
         for b in (plain, star):
             play(b, "water"); play(b, "lightning"); play(b, "fire")    # Electro (no Vaporize: the Wet was already used up)
-        self.assertEqual((plain.enemies[0].max_hp - plain.enemies[0].hp) + 4,
+        self.assertEqual((plain.enemies[0].max_hp - plain.enemies[0].hp) + 2,
                          star.enemies[0].max_hp - star.enemies[0].hp)
-        # Ice: Wet -> Chill (reaction) +4; Ice again -> Freeze (reaction) +4
+        # Ice: Wet -> Chill (reaction) +2; Ice again -> Freeze (reaction) +2
         plain = make("mage", ["snail"]); star = make("mage", ["snail"], relics=["star"])
         for b in (plain, star):
             play(b, "water"); play(b, "ice"); play(b, "ice")
-        self.assertEqual(star.enemies[0].max_hp - star.enemies[0].hp - (plain.enemies[0].max_hp - plain.enemies[0].hp), 8)
+        self.assertEqual(star.enemies[0].max_hp - star.enemies[0].hp - (plain.enemies[0].max_hp - plain.enemies[0].hp), 4)
         self.assertTrue(star.enemies[0].st.freeze)
 
     def test_no_star_bonus_without_reaction(self):
@@ -122,13 +124,13 @@ if __name__ == "__main__":
 
 class ShopCardTests(unittest.TestCase):
     def test_axe_ignores_armor_and_block(self):
-        b = make("hunter", ["crab"])                 # Armor 3
+        b = make("hunter", ["crab"])                 # Armor 2
         e = b.enemies[0]
         e.block = 10
         hp = e.hp
         ap = b.ap
         play(b, "axe")
-        self.assertEqual(hp - e.hp, 12)
+        self.assertEqual(hp - e.hp, 10)
         self.assertEqual(e.block, 10)                # Block was not used up
         self.assertEqual(ap - b.ap, 2)               # cost 2
 
@@ -162,11 +164,11 @@ class GeneralShopCardTests(unittest.TestCase):
         self.assertIn(inst, b.exhausted)
         self.assertNotIn(inst, b.discard)
 
-    def test_syringe_heals_6_capped(self):
+    def test_syringe_heals_capped(self):
         b = make("mage", ["spider"])
-        b.player.hp = 40
+        b.player.hp = 16
         play(b, "syringe")
-        self.assertEqual(b.player.hp, 46)
+        self.assertEqual(b.player.hp, 19)
         b.player.hp = b.player.max_hp - 2
         play(b, "syringe")
         self.assertEqual(b.player.hp, b.player.max_hp)

@@ -1,13 +1,7 @@
-"""Enemies and encounter tables. Enemy art also comes from Quick, Draw! doodles (category) for a consistent style.
+"""Build enemy definitions and intent sequences from the balance tables.
 
-HP, armor, action patterns and encounter pools are set in ENEMIES / ENCOUNTERS in config/balance.py.
-This file only holds names, colors, display size and description text ({armor} / {cycle} = turns per cycle / {max_hits} are filled in from balance).
-
-Intent:
-    attack  value x hits        attack (reduced by Chill, boosted by Strength)
-    block   value               gain Block (lasts until its next action)
-    buff    value               Strength +value (every later hit deals +value)
-    attack_block value / extra  attack for value and gain extra Block
+For attack_block, value is damage and extra is the Block gained.
+For buff, value is the Strength added to each subsequent hit.
 """
 from dataclasses import dataclass
 from typing import Dict, Tuple
@@ -34,7 +28,7 @@ class EnemyDef:
     color: Tuple[int, int, int]  # watercolor base color
     scale: float                 # display size multiplier
     pattern: Tuple[Intent, ...]
-    mode: str = "cycle"          # cycle = in order / random = random (never the same twice in a row)
+    mode: str = "cycle"          # Random patterns exclude the previous action.
     desc: str = ""
 
 

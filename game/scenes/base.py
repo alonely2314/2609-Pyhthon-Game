@@ -1,4 +1,4 @@
-"""Scene base class. App keeps a scene stack: scenes with overlay=True are drawn on top of the ones below (popups / drawing pad)."""
+"""Base scene for the app stack. Overlays keep the scene beneath them visible."""
 from __future__ import annotations
 
 from typing import List

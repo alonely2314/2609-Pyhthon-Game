@@ -1,13 +1,4 @@
-"""Card rendering. The heart of a card is the "how to draw" hint: a real Quick, Draw! doodle + stroke-order numbers + direction arrows + what to draw.
-
-Layout (width w, height 1.42w):
-    +(cost)--[ name ]---------+
-    |  +-- art (stroke hints)-+ |
-    |  +----------------------+ |
-    |   draw > snowman · 3 strokes|
-    |      effect text...       |
-    +------[ attack ]-----------+
-"""
+"""Render card faces with stroke guides, costs and effect text."""
 from __future__ import annotations
 
 from PIL import Image

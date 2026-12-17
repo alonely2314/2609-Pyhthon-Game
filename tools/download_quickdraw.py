@@ -1,12 +1,10 @@
-"""Download the Google Quick, Draw! dataset.
+"""Download Quick, Draw! strokes for game art and template matching.
 
-    python tools/download_quickdraw.py                # stroke subset (required by the game, about 30 MB)
-    python tools/download_quickdraw.py --bitmaps      # also the full 28x28 bitmaps of the card + relic categories (for training)
-    python tools/download_quickdraw.py --bitmaps --only sword cloud
+Use --bitmaps to fetch 28x28 training images and generate the scribble
+class locally. Use --only sword cloud to limit the download to two labels.
 
-Source (CC BY 4.0): https://github.com/googlecreativelab/quickdraw-dataset
-  - simplified/{category}.ndjson   strokes (simplified, aligned to 0-255); only the start of each file, enough for card art and templates
-  - numpy_bitmap/{category}.npy    N x 784 uint8 bitmaps, the same input format you train your model on
+Google Quick, Draw! (CC BY 4.0)
+https://github.com/googlecreativelab/quickdraw-dataset
 """
 from __future__ import annotations
 

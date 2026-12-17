@@ -1,5 +1,4 @@
-"""Top bar (the dark teal stone strip from the reference image): portrait, HP, gold, floor, timer, shop, map, deck, settings;
-the row below it shows the relics owned (hover / click to see their bonus)."""
+"""Display run stats and handle the top bar, shop and relic tooltips."""
 from __future__ import annotations
 
 from typing import Optional
@@ -46,7 +45,6 @@ class TopBar:
         self.pinned: Optional[str] = None        # relic whose description is pinned after a click
         self.note, self.note_t = "", 0           # hint shown when the shop can't be opened
 
-    # ---------------------------------------------------------- relic bar
     def relic_rects(self):
         run = self.app.run
         if not run:
@@ -54,7 +52,6 @@ class TopBar:
         return [(rid, pygame.Rect(12 + i * (RELIC_SIZE + 6), RELIC_Y, RELIC_SIZE, RELIC_SIZE))
                 for i, rid in enumerate(run.relics)]
 
-    # ---------------------------------------------------------- shop
     def shop_block_reason(self) -> str:
         from game.scenes.battle_scene import BattleScene
         from game.scenes.misc_scenes import ShopScene
@@ -75,9 +72,8 @@ class TopBar:
             return
         self.app.push(ShopScene(self.app))
 
-    # ---------------------------------------------------------- input
     def handle(self, ev) -> Optional[str]:
-        """Returns "map" / "deck" / "menu" for the scene to handle; shop and relic clicks are handled here and return "handled"."""
+        """Handle shop and relic clicks locally. Forward map, deck and menu actions to the scene."""
         if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
             for rid, r in self.relic_rects():
                 if r.collidepoint(ev.pos):
@@ -92,7 +88,6 @@ class TopBar:
                     return k
         return None
 
-    # ---------------------------------------------------------- drawing
     def draw(self, surf, center_text: str = "", hp: Optional[int] = None):
         run = self.app.run
         bar = ASSETS.paper(settings.WIDTH + 20, H + 16, settings.TOPBAR, seed=11, torn=6, burn=0.5)

@@ -1,8 +1,4 @@
-"""Scene backgrounds (procedurally drawn, cached to data/cache/*.png).
-
-    battle  dark cave: stone pillars, purple brick arch, tree roots, wooden floor in perspective
-    cave    cave frame for the map / title: stalactites, rock silhouettes
-"""
+"""Draw and cache the cave and battlefield backgrounds."""
 from __future__ import annotations
 
 import math
@@ -37,7 +33,7 @@ def _finish(img: Image.Image, seed: int, vignette: float = 0.55, grain: float = 
 
 
 def _root(c: Canvas, rng: random.Random, x, y, length, ang, width, color, depth=0):
-    """Branches that fork like coral / tree roots (the dark reddish brown from the reference image)."""
+    """Draw branching roots along the cave walls."""
     pts = [(x, y)]
     for _ in range(6):
         ang += rng.uniform(-0.25, 0.25)

@@ -1,13 +1,7 @@
-"""你训练的模型接入游戏的地方。
+"""Run the exported CNN on a player's drawing.
 
-训练：在显卡电脑上运行 tools/train_model.py（TensorFlow），会生成
-    models/weights/doodle_cnn.npz     游戏用的权重（纯 numpy 推理，游戏这边不需要装 TensorFlow）
-    models/weights/doodle_cnn.keras   完整的 Keras 模型（留着继续训练 / 分析用，游戏不读）
-把 doodle_cnn.npz 放到本机的 models/weights/ 里，settings.RECOGNIZER = "auto" 时游戏会自动改用这个模型。
-
-输入：drawing.to_bitmap(28)，和 data/quickdraw/numpy_bitmap/*.npy 的一行同格式（黑底白线，居中）。
-输出：ranking = 在 candidates（候选类别）和 scribble（随机涂鸦）里做 softmax 的概率；
-      similarity = 特征与该类别中心的余弦相似度，用留出数据校准到 0~1（决定“形似”加成，见 game/drawing/quality.py）。
+The softmax ranks the candidate labels, including scribble. Likeness uses
+the calibrated cosine similarity to each class centroid.
 """
 from __future__ import annotations
 
@@ -34,11 +28,11 @@ class MyModelRecognizer(Recognizer):
         sys.path.insert(0, str(Path(__file__).parent))
         from numpy_cnn import NumpyCNN
         self.net = NumpyCNN(WEIGHTS)
-        super().__init__(self.net.categories)          # 模型输出的类别顺序
+        super().__init__(self.net.categories)  # Keep the label order used by the output layer.
         missing = sorted(set(categories) - set(self.net.categories))
         if missing:
-            print(f"[my_model] 警告：模型没有训练这些类别，游戏里画它们会认不出来：{missing}\n"
-                  f"           在显卡电脑上重新运行 tools/train_model.py 即可（会自动包含所有类别）")
+            print(f"[my_model] Missing labels in {WEIGHTS.name}: {missing}\n"
+                  "           Retrain with tools/train_model.py to include these labels.")
 
     def predict(self, drawing: Drawing, candidates: Optional[Sequence[str]] = None) -> RecognitionResult:
         qd = drawing.to_quickdraw()

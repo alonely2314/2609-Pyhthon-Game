@@ -1,10 +1,7 @@
-"""Battle screen (reference image 2): hero on the left, enemies on the right (intents above their heads), fanned hand at the bottom, AP bottom-left, End Turn bottom-right.
+"""Handle card selection, targeting and combat animation.
 
-Controls:
-    click a card / number keys 1-9   draw the selected card to play it
-    D                                open the drawing pad for free drawing (the model decides which card you drew)
-    click an enemy                   choose the target
-    E / End Turn button              end the turn
+A selected card opens its drawing guide. Free drawing starts without a
+selection. Both modes use the categories in the current deck.
 """
 from __future__ import annotations
 
@@ -24,7 +21,7 @@ from game.drawing.quality import Quality
 from game.map import generator as g
 from game.render.assets import ASSETS
 from game.render.card_view import RATIO
-from game.render.fonts import draw_text
+from game.render.fonts import draw_text, font
 from game.scenes.base import Scene
 from game.ui.hud import TopBar
 from game.ui.widgets import Banner, Button, Floater, hp_bar, tooltip
@@ -127,7 +124,6 @@ class BattleScene(Scene):
         self.battle.start()
         self.queue += self.battle.pop_events()
 
-    # ================================================================ layout
     def unit_pos(self, key: str) -> Tuple[int, int]:
         """Foot position of a unit."""
         if key == "player":
@@ -171,7 +167,6 @@ class BattleScene(Scene):
             out.append((r, ang))
         return out
 
-    # ================================================================ input
     @property
     def busy(self) -> bool:
         return bool(self.queue) or self.wait > 0 or self.finished
@@ -257,9 +252,8 @@ class BattleScene(Scene):
         self.battle.end_player_turn()
         self.queue += self.battle.pop_events()
 
-    # ---------------------------------------------------------------- drawing pad callback
     def candidates(self) -> List[str]:
-        """The categories the model chooses from: cards in your deck (shop cards you haven't bought don't count)."""
+        """Include every owned card category, even if the card is outside the hand."""
         owned = set(self.run.deck)
         return sorted({c.category for c in cards_of(self.run.character) if c.id in owned})
 
@@ -288,7 +282,7 @@ class BattleScene(Scene):
         self.queue += b.pop_events()
         return ok
 
-    # ================================================================ event playback
+    # Event playback
     def update(self, dt):
         super().update(dt)
         for lst in (self.fx, self.banners):
@@ -458,7 +452,6 @@ class BattleScene(Scene):
         else:
             self.app.reset(GameOverScene(self.app, False))
 
-    # ================================================================ drawing
     def offset(self, key: str) -> Tuple[int, int]:
         dx = dy = 0
         if key in self.shake:
@@ -614,7 +607,9 @@ class BattleScene(Scene):
             surf.blit(big, big.get_rect(center=r.center))
             d = inst.d
             tips = "\n".join(f"{k + 1}. {t}" for k, t in enumerate(d.tips))
-            tooltip(surf, f"How to draw: {d.draw_word}", tips + "\nClick to start drawing", (r.right + 8, r.y + 10), 230,
+            title = f"How to draw: {d.draw_word}"
+            width = max(230, font(19, title=True).size(title)[0] + 28)
+            tooltip(surf, title, tips + "\nClick to start drawing", (r.right + 8, r.y + 10), width,
                     title_color=(40, 90, 100))
 
     def draw_tooltips(self, surf, mouse):

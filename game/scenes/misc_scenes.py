@@ -1,4 +1,4 @@
-"""Non-battle scenes for map nodes + post-battle rewards + results screen."""
+"""Resolve rewards, map encounters, shop purchases and end-of-run results."""
 from __future__ import annotations
 
 import math
@@ -62,7 +62,6 @@ class NodeScene(Scene):
         return [pygame.Rect(x0 + i * (w + gap), y, w, int(w * RATIO)) for i in range(len(ids))]
 
 
-# ================================================================ post-battle rewards
 class RewardScene(NodeScene):
     bg = "battle"
 
@@ -126,9 +125,8 @@ class RewardScene(NodeScene):
         self.draw_top(surf, "Rewards")
 
 
-# ================================================================ relic appears
 class RelicOffer(Scene):
-    """Relic that appears after battle: draw it (at RELIC_GRADES) to claim it, or skip it. on_done(True / False / None=skipped)."""
+    """Pass True for a claimed relic, False for a failed drawing and None for a skipped offer."""
     overlay = True
     RECT = pygame.Rect(330, 150, 620, 430)
 
@@ -174,7 +172,6 @@ class RelicOffer(Scene):
         self.draw_buttons(surf)
 
 
-# ================================================================ rest
 class RestScene(NodeScene):
     def __init__(self, app):
         super().__init__(app)
@@ -212,7 +209,6 @@ class RestScene(NodeScene):
         self.draw_top(surf, "Rest")
 
 
-# ================================================================ shop
 class ShopScene(NodeScene):
     def __init__(self, app):
         super().__init__(app)
@@ -312,7 +308,6 @@ class ShopScene(NodeScene):
         self.draw_top(surf, "Merchant")
 
 
-# ================================================================ treasure chest
 class TreasureScene(NodeScene):
     def __init__(self, app):
         super().__init__(app)
@@ -353,7 +348,6 @@ class TreasureScene(NodeScene):
         self.draw_top(surf, "Treasure")
 
 
-# ================================================================ unknown event
 class EventScene(NodeScene):
     def __init__(self, app):
         super().__init__(app)
@@ -407,7 +401,6 @@ class EventScene(NodeScene):
         self.draw_top(surf, "Unknown")
 
 
-# ================================================================ results
 class GameOverScene(Scene):
     def __init__(self, app, victory: bool):
         super().__init__(app)

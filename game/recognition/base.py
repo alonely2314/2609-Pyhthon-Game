@@ -1,12 +1,4 @@
-"""Recognition interface (reserved for your model).
-
-The game only deals with these three things:
-    Drawing            the player's strokes on the pad (with timestamps); converts to Quick, Draw! format / 28x28 bitmap
-    RecognitionResult  model output: category ranking + similarity (0~1) for each category
-    Recognizer         recognizer base class: predict(drawing, candidates) -> RecognitionResult
-
-To plug in your own model: write a Recognizer subclass following models/my_model.py; nothing else in the game needs to change.
-"""
+"""Stroke data and prediction results shared by both drawing recognizers."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -24,7 +16,6 @@ class Drawing:
     strokes: List[List[Point]] = field(default_factory=list)
     canvas_size: Tuple[int, int] = (440, 440)
 
-    # ---------------------------------------------------------- basic info
     @property
     def is_empty(self) -> bool:
         return not any(len(s) > 1 for s in self.strokes)
@@ -48,14 +39,13 @@ class Drawing:
     def xy_strokes(self) -> List[List[Tuple[float, float]]]:
         return [[(p[0], p[1]) for p in s] for s in self.strokes if len(s) > 1]
 
-    # ---------------------------------------------------------- formats for the model
     def to_quickdraw(self) -> List[List[List[int]]]:
-        """Quick, Draw! simplified format: [[[x...], [y...]], ...] (aligned to the top-left, scaled to 0-255, RDP-simplified)."""
+        """Return simplified strokes as pairs of x and y lists in the range 0 to 255."""
         from game.recognition.preprocess import to_quickdraw_format
         return to_quickdraw_format(self.xy_strokes())
 
     def to_bitmap(self, size: int = 28, center: bool = True) -> np.ndarray:
-        """size x size uint8 grayscale image, white lines on black, same format as one row of numpy_bitmap/*.npy reshaped to (28, 28)."""
+        """Render white strokes on black as a square uint8 image."""
         from game.recognition.preprocess import strokes_to_bitmap
         return strokes_to_bitmap(self.to_quickdraw(), size=size, center=center)
 
@@ -73,7 +63,7 @@ class RecognitionResult:
         return dict(self.ranking).get(category, 0.0)
 
     def similarity_of(self, category: str) -> float:
-        """For models without a separate similarity, use the probability as the similarity."""
+        """Fall back to the class probability when no similarity is available."""
         return self.similarity.get(category, self.prob_of(category))
 
 
@@ -101,6 +91,6 @@ class Recognizer(ABC):
 
     @staticmethod
     def softmax_ranking(scores: Dict[str, float]) -> List[Tuple[str, float]]:
-        """Helper: normalize {category: score} into a probability ranking."""
+        """Clip negative scores to zero and rank by each label's share of the total."""
         total = sum(max(v, 0.0) for v in scores.values()) or 1.0
         return sorted(((k, max(v, 0.0) / total) for k, v in scores.items()), key=lambda kv: -kv[1])

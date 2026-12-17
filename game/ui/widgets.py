@@ -1,4 +1,4 @@
-"""UI widgets: hand-drawn buttons, tooltips, HP bars, dashed lines, ink lines, floating text."""
+"""Shared controls, tooltips, health bars and floating combat text."""
 from __future__ import annotations
 
 import math
@@ -79,7 +79,6 @@ class Button:
         surf.blit(s, (self.rect.x - 4, self.rect.y - 4 + dy))
 
 
-# ================================================================ tooltips
 def tooltip(surf: pygame.Surface, title: str, body: str, pos: Tuple[int, int], width: int = 260,
             title_color=settings.RED_DARK, above: bool = False):
     """above=True: pos is the tooltip's bottom-left corner (shown above the target)."""
@@ -109,7 +108,6 @@ def dim(surf, alpha=150, color=(8, 10, 14)):
     surf.blit(s, (0, 0))
 
 
-# ================================================================ HP bar
 def hp_bar(surf, center: Tuple[int, int], w: int, hp: float, max_hp: int, block: int = 0, armor: int = 0,
            color=(206, 46, 46)):
     x, y = center[0] - w // 2, center[1]
@@ -142,7 +140,6 @@ def _bar_frame(w, h):
     return c.to_surface()
 
 
-# ================================================================ lines
 def dashed_line(surf, color, a, b, width=3, dash=9, gap=7, phase=0.0, dots=True):
     ax, ay = a
     bx, by = b
@@ -175,7 +172,6 @@ def ink_polyline(surf, color, pts: Sequence[Tuple[float, float]], width: int = 5
     pygame.draw.circle(surf, color, (int(pts[0][0]), int(pts[0][1])), r)
 
 
-# ================================================================ floating text / banner
 class Floater:
     def __init__(self, text, pos, color, size=28, life=1.1, vy=-60, delay=0.0, outline_color=(20, 14, 16)):
         self.text, self.x, self.y = text, pos[0], pos[1]

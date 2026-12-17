@@ -1,4 +1,4 @@
-"""Hand-drawn icons: map nodes, top bar, intents, tools. All drawn in a 100x100 coordinate system, then scaled as needed."""
+"""Draw icons on a 100x100 grid before scaling them for the UI."""
 from __future__ import annotations
 
 import math
@@ -26,7 +26,7 @@ def _star(cx, cy, r1, r2, n=5, rot=-90):
     return pts
 
 
-# ================================================================ map nodes
+# Map nodes
 def enemy(c: Canvas, col=SEPIA, eye=(240, 230, 210), big=False):
     k = 1.0 if not big else 1.08
     c.shape([(22, 40), (14, 12), (36, 28)], fill=col, width=2.4)
@@ -81,7 +81,7 @@ def node_icon(kind: str, seed: int = 0) -> Image.Image:
     return c.to_image()
 
 
-# ================================================================ top bar / UI
+# Top bar and controls
 def ui_icon(name: str, seed: int = 0) -> Image.Image:
     c = _c(seed)
     if name == "heart":
@@ -180,7 +180,7 @@ def ap_orb(cur: int, mx: int, active: bool = True, seed: int = 0) -> Image.Image
 
 @lru_cache(maxsize=None)
 def status_badge(key: str, seed: int = 0) -> Image.Image:
-    """Status icons: colored circle + small white symbol (drop / snowflake / flame / bolt / star / ice cube / shield / arrow)."""
+    """Draw a white status symbol on a colored badge."""
     from game.data.statuses import STATUS_INFO
     _, color, _ = STATUS_INFO[key]
     c = _c(seed)

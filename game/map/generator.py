@@ -1,7 +1,7 @@
-"""Map generation: start -> 4~6 floors of branching paths -> Boss.
+"""Generate branching routes from the start node to the boss.
 
-How: walk 4 bottom-to-top paths over 7 "lanes", each step going left / straight / right,
-never letting two links cross; every cell a path visits is a node, every step it takes is a link.
+Paths may share nodes. Each step stays in its lane or shifts one lane
+sideways without crossing an existing link.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ START, ENEMY, ELITE, UNKNOWN, MERCHANT, CHEST, REST, BOSS = (
     "start", "enemy", "elite", "unknown", "merchant", "chest", "rest", "boss")
 KIND_NAMES = {START: "Start", ENEMY: "Enemy", ELITE: "Elite", UNKNOWN: "Unknown", MERCHANT: "Merchant",
               CHEST: "Treasure", REST: "Rest", BOSS: "Boss"}
-LEGEND = [UNKNOWN, CHEST, REST, ENEMY, ELITE]      # the merchant no longer appears on the map: it is the Shop button in the top bar (needs the Key relic)
+LEGEND = [UNKNOWN, CHEST, REST, ENEMY, ELITE]  # The Key opens the shop from the HUD.
 SPECIAL = {ELITE, CHEST, REST}
 
 
@@ -47,7 +47,7 @@ class GameMap:
         return [(n.id, c) for n in self.nodes.values() for c in sorted(n.children)]
 
     def path_between(self, a: int, b: int) -> Optional[List[int]]:
-        """A path from a to b (going up), or None if unreachable."""
+        """Return a shortest forward path from a to b, or None if unreachable."""
         if a == b:
             return [a]
         frontier = [[a]]

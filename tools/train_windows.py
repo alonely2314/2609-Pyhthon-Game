@@ -1,6 +1,6 @@
 """Train the game's CNN with TensorFlow on native Windows or WSL2.
 
-API references (project-specific orchestration, not a copied training example):
+TensorFlow installation and Keras API references
 https://www.tensorflow.org/install/pip
 https://www.tensorflow.org/install/source_windows#gpu
 https://www.tensorflow.org/versions/r2.10/api_docs/python/tf/keras/utils/Sequence

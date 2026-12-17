@@ -1,11 +1,4 @@
-"""Hand-drawn style toolkit (PIL supersampled drawing -> pygame Surface).
-
-    Canvas.line / shape / fill / ellipse   jittery ink lines + watercolor fill (pigment pooling at edges, paper grain)
-    paper_image                            torn-edge, aged paper
-    pil_to_surface                         PIL -> pygame
-
-All static art (characters, cards, icons, backgrounds) is drawn with this, so the brushwork stays consistent.
-"""
+"""Render ink lines, washes and paper textures at high resolution with Pillow."""
 from __future__ import annotations
 
 import math
@@ -53,7 +46,7 @@ class Canvas:
         self.img = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
         self.rng = random.Random(seed)
 
-    # ---------------------------------------------------------- path jitter
+    # Path jitter
     def _sc(self, pts: Iterable[Pt]) -> List[Pt]:
         return [(x * self.ss, y * self.ss) for x, y in pts]
 
@@ -81,7 +74,7 @@ class Canvas:
         out.append(pts[-1] if not closed else out[0])
         return out
 
-    # ---------------------------------------------------------- ink lines
+    # Ink lines
     def line(self, pts: Sequence[Pt], color=settings.INK, width: float = 2.0, jitter: float = 0.7,
              passes: int = 2, closed: bool = False, alpha: int = 255, overshoot: float = 0.0):
         pts = list(pts)
@@ -107,7 +100,7 @@ class Canvas:
                 d.ellipse((x - r, y - r, x + r, y + r), fill=col)
         self.img.alpha_composite(layer)
 
-    # ---------------------------------------------------------- watercolor fill
+    # Watercolor fill
     def fill(self, pts: Sequence[Pt], color, alpha: int = 240, jitter: float = 0.8, wash: bool = True,
              offset: Pt = (0, 0), grain: float = 0.12):
         pts = [(x + offset[0], y + offset[1]) for x, y in pts]
@@ -183,7 +176,7 @@ class Canvas:
         return pil_to_surface(self.to_image())
 
 
-# ================================================================ paper
+# Paper
 def torn_mask(w: int, h: int, depth: float, seed: int, ss: int = 2) -> Image.Image:
     rng = random.Random(seed)
     pts = []

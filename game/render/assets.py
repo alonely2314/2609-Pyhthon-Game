@@ -1,4 +1,4 @@
-"""Asset cache: all procedurally generated art comes from here (memory cache + disk cache in data/cache/art/)."""
+"""Keep rendered surfaces in memory and cache generated artwork on disk."""
 from __future__ import annotations
 
 import hashlib
@@ -14,6 +14,8 @@ from game.render import backgrounds, card_view, characters, doodle, icons
 from game.render.sketch import paper_image, pil_to_surface
 
 ART_VERSION = "en5"
+# Refresh changed outlines without regenerating the backgrounds and other art.
+OUTLINE_REVISIONS = {"boomerang": ":v2"}
 ART_DIR = settings.CACHE / "art"
 
 
@@ -42,7 +44,6 @@ class Assets:
             self._s[key] = s
         return s
 
-    # ---------------------------------------------------------- backgrounds / paper
     def bg(self, name: str) -> pygame.Surface:
         return self._get(("bg", name), lambda: pil_to_surface(backgrounds.cached(name)).convert())
 
@@ -52,15 +53,15 @@ class Assets:
         return self._get(key, lambda: pil_to_surface(
             _disk(str(key), lambda: paper_image(w, h, color, seed, torn, burn, outline=outline))))
 
-    # ---------------------------------------------------------- cards
     def card(self, card_id: str, w: int = 130) -> pygame.Surface:
+        card = CARDS[card_id]
+        key = f"card:{card_id}:{w}:{card.desc}" + OUTLINE_REVISIONS.get(card.category, "")
         return self._get(("card", card_id, w), lambda: pil_to_surface(
-            _disk(f"card:{card_id}:{w}:{CARDS[card_id].desc}", lambda: card_view.card_image(card_id, w))))
+            _disk(key, lambda: card_view.card_image(card_id, w))))
 
     def card_back(self, w: int = 60) -> pygame.Surface:
         return self._get(("card_back", w), lambda: pil_to_surface(card_view.card_back(w)))
 
-    # ---------------------------------------------------------- characters / enemies
     def character(self, which: str, variant: int = 0, scale: float = 1.0) -> pygame.Surface:
         def make():
             img = _disk(f"char:{which}:{variant}", lambda: characters.DRAW[which](variant))
@@ -82,10 +83,10 @@ class Assets:
     def doodle(self, category: str, w: int, h: int, hints: bool = True, width: float = 3.0, tint=None,
                style: str = "card") -> pygame.Surface:
         key = ("doodle", category, w, h, hints, width, tint, style)
-        return self._get(key, lambda: pil_to_surface(_disk(str(key), lambda: doodle.doodle_image(
+        disk_key = str(key) + OUTLINE_REVISIONS.get(category, "")
+        return self._get(key, lambda: pil_to_surface(_disk(disk_key, lambda: doodle.doodle_image(
             get_reference(category, style)["drawing"], w, h, width=width, hints=hints, tint=tint))))
 
-    # ---------------------------------------------------------- icons
     def node_icon(self, kind: str, size: int) -> pygame.Surface:
         return self._get(("node", kind, size), lambda: pil_to_surface(
             _disk(f"node:{kind}", lambda: icons.node_icon(kind)).resize((size, size), Image.LANCZOS)))

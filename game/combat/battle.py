@@ -1,13 +1,8 @@
-"""Battle engine (pure logic, no pygame, unit-testable).
+"""Resolve turns and queue combat events for the battle scene.
 
-Turn flow:
-    player turn start: Block = what Shield kept from last turn; boomerang second hits land; AP refilled; draw a full hand
-    player plays:      play(card in hand, target, drawing quality)
-    player turn end:   discard the hand -> enemy turn
-    enemy turn:        clear enemy Block -> Burn ticks -> each enemy acts on its intent
-    round end:         every status duration -1 -> next player turn
-
-Every result is appended to self.events as a dict; the UI plays the animations in order.
+Delayed hits land before the player draws a new hand. At the end of the
+turn, enemies take Burn damage before acting. Status timers advance
+after the enemy phase.
 """
 from __future__ import annotations
 
@@ -24,7 +19,7 @@ from game.data.enemies import ENEMIES
 from game.data.relics import CANDLE_BURN, STAR_REACTION_BONUS
 from game.drawing.quality import Quality
 
-ELECTRO_MULT = balance.ELECTRO_MULT      # numbers live in config/balance.py
+ELECTRO_MULT = balance.ELECTRO_MULT
 MELT_BONUS = balance.MELT_BONUS
 
 
@@ -47,7 +42,7 @@ class Battle:
         self.player = player
         self.player.block = 0
         self.enemies: List[Enemy] = [Enemy(ENEMIES[e], hp_scale, dmg_scale, self.rng) for e in enemy_ids]
-        if "candle" in self.relics:                               # relic: Candle
+        if "candle" in self.relics:
             for e in self.enemies:
                 e.st.burn_per = CANDLE_BURN
         self.snowman: Optional[Snowman] = None
@@ -56,19 +51,18 @@ class Battle:
         self.hand: List[CardInst] = []
         self.discard: List[CardInst] = []
         self.set_aside: List[CardInst] = []  # held out of reshuffles until the end of this turn
-        self.exhausted: List[CardInst] = []  # cards removed for this battle (exhaust, e.g. Coffee)
+        self.exhausted: List[CardInst] = []  # Unavailable until the next battle.
         self.turn = 0
         self.ap = 0
         self.max_ap = balance.AP_PER_TURN
         self.used_once: set = set()          # "once per turn" cards already used this turn
         self.block_carry = 0                 # Block kept for next turn
-        self.pending: List[Tuple[Enemy, int, str]] = []   # damage dealt at the start of next turn (second part of two-stage attacks)
+        self.pending: List[Tuple[Enemy, int, str]] = []  # Hits due at the start of the next turn.
         self.cloud_active = False
         self.events: List[Dict] = []
         self.result = ""                     # "" / "win" / "lose"
         self.stats = {"damage": 0, "cards": 0, "reactions": 0}
 
-    # ================================================================ helpers
     def emit(self, type_: str, **kw):
         kw["type"] = type_
         self.events.append(kw)
@@ -96,7 +90,7 @@ class Battle:
                 self.result = "win"
                 self.emit("result", value="win")
 
-    # ================================================================ turns
+    # Turns
     def start(self):
         self.start_player_turn()
 
@@ -150,7 +144,7 @@ class Battle:
             if e.alive:
                 e.st.end_of_round()
 
-    # ================================================================ playing cards
+    # Playing cards
     def can_play(self, inst: CardInst) -> Tuple[bool, str]:
         if self.result:
             return False, "Battle is over"
@@ -237,7 +231,6 @@ class Battle:
         self._check_end()
         return True
 
-    # ---------------------------------------------------------------- numbers
     @staticmethod
     def _scale(v: int, q: Quality) -> int:
         return max(0, round(v * q.multiplier))
@@ -251,7 +244,6 @@ class Battle:
             self.player.block += n
             self.emit("block", target="player", amount=n, note=note)
 
-    # ---------------------------------------------------------------- Hunter
     def _hunter_attack(self, d: CardDef, tgt: Optional[Enemy], q: Quality):
         targets = self.alive_enemies() if d.aoe else ([tgt] if tgt else [])
         for e in targets:
@@ -275,7 +267,6 @@ class Battle:
                 self.pending.append((e, self._scale(dmg, q) + q.flat_bonus, d.id))
                 self.emit("text", target=self.key_of(e), msg=f"+{self._scale(dmg, q) + q.flat_bonus} next turn", color="gold")
 
-    # ---------------------------------------------------------------- Mage (elemental reactions)
     def _star(self) -> int:
         """Relic: Star, bonus damage on every elemental reaction."""
         return STAR_REACTION_BONUS if "star" in self.relics else 0
@@ -346,7 +337,6 @@ class Battle:
                 st.wet = 0
                 st.add_chill()
 
-    # ---------------------------------------------------------------- damage
     def damage_enemy(self, e: Enemy, amount: int, element: str = "", card: str = "", seg: int = 0,
                      ignore_armor: bool = False, ignore_block: bool = False):
         if not e.alive:
@@ -388,7 +378,6 @@ class Battle:
             self.emit("status", target=self.key_of(attacker), status="wet", msg="Cloud: Wet")
         self._check_end()
 
-    # ================================================================ enemy turn
     def enemy_phase(self):
         self.emit("turn", who="enemy", turn=self.turn)
         for e in self.alive_enemies():

@@ -1,4 +1,4 @@
-"""The two playable characters: Hunter / Mage. HP and starting decks are set in CHARACTERS in config/balance.py."""
+"""Build character descriptions and starting decks from the balance settings."""
 from dataclasses import dataclass
 from typing import Tuple
 
@@ -20,7 +20,7 @@ def _hits(card: str) -> int:
     return B.CARDS[card]["hits"][0]
 
 
-# total damage of Water > Lightning (Electro, uses up Wet) > Fire (no Wet left, so no Vaporize)
+# Lightning consumes Wet, so Fire adds its base damage without Vaporize.
 MAGE_COMBO_DAMAGE = _hits("water") + round(_hits("lightning") * B.ELECTRO_MULT) + _hits("fire")
 _SHIELD_KEEP = round(B.CARDS["wheel"]["block_carry"] * 100)
 

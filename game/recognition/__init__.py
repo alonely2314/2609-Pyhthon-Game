@@ -1,4 +1,4 @@
-"""Doodle recognition. get_recognizer() picks the recognizer from config.settings.RECOGNIZER."""
+"""Select and cache the drawing recognizer configured in settings."""
 from __future__ import annotations
 
 import importlib.util
@@ -16,7 +16,7 @@ ALL_CATEGORIES = [*QUICKDRAW_CATEGORIES, SCRIBBLE]
 
 
 def _load_user_model() -> Optional[Recognizer]:
-    """Load MyModelRecognizer from models/my_model.py; returns None if it is not implemented / has no weights."""
+    """Return None if the CNN adapter or its weights are missing."""
     path = settings.MODELS / "my_model.py"
     if not path.exists():
         return None

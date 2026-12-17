@@ -1,15 +1,8 @@
-"""Relics: after a won battle one may appear (or not); draw it well enough to claim it.
+"""Relic availability, drawing hints and descriptions.
 
-Each relic = one Quick, Draw! category; its drawing tips are shown on the drawing pad.
-Effects are resolved in several places, always via run.has_relic(id) / battle.relics:
-    key        unlocks the Shop button in the top bar          game/ui/hud.py
-    bandage    heal after every won battle                     game/scenes/misc_scenes.py RewardScene
-    feather    Fluency rating one tier higher                  game/drawing/quality.py
-    hourglass  longer Fluency time limit                       game/drawing/quality.py
-    candle     (Hunter) more Burn damage per stack            game/combat/battle.py
-    star       (Mage) bonus damage on every reaction          game/combat/battle.py
-
-Numbers (appear chance, size of each effect) are set in config/balance.py.
+The HUD checks the Key and the reward scene applies Bandage healing.
+Drawing grades account for Feather and Hourglass. Combat applies the
+character-specific bonuses from Candle and Star.
 """
 from dataclasses import dataclass
 from typing import Optional, Tuple

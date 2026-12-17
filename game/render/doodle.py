@@ -1,9 +1,4 @@
-"""Turn Quick, Draw! strokes into hand-drawn illustrations.
-
-    doodle_image(...)  card art: each stroke in its own color + number at the start + arrow at the end = "copy me" stroke-order hints
-    monster_image(...) enemies: thick ink lines + watercolor silhouette fill
-    stroke_lengths / partial  drawing demo animation (strokes appear in order)
-"""
+"""Render reference strokes as card hints, animated guides and monster art."""
 from __future__ import annotations
 
 import math
@@ -67,7 +62,7 @@ def stroke_lengths(strokes) -> List[float]:
 
 
 def partial(strokes, progress: float) -> Tuple[List[List[Tuple[float, float]]], Optional[Tuple[float, float]]]:
-    """Cut the strokes at a progress fraction of the total length (drawing demo animation). Returns (strokes, pen tip position)."""
+    """Return the visible strokes and pen position at a fraction of the total path length."""
     lens = stroke_lengths(strokes)
     remain = sum(lens) * max(0.0, min(1.0, progress))
     out, tip = [], None
@@ -107,7 +102,7 @@ def _draw_stroke(d: ImageDraw.ImageDraw, pts, color, width):
 def doodle_image(drawing: QD, w: int, h: int, ink=settings.INK, width: float = 3.0, hints: bool = True,
                  tint=None, seed: int = 0, ss: int = 3, pad: float = 0.12, progress: Optional[float] = None,
                  max_hints: int = 7) -> Image.Image:
-    """Card art. hints=True: stroke-order numbers + direction arrows + one color per stroke."""
+    """Draw the reference with optional stroke numbers, colors and direction arrows."""
     rng = random.Random(seed)
     W, H = w * ss, h * ss
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -117,7 +112,7 @@ def doodle_image(drawing: QD, w: int, h: int, ink=settings.INK, width: float = 3
         strokes, tip = partial(strokes, progress)
     d = ImageDraw.Draw(img)
     wpx = width * ss
-    # 1) colored underlay (slightly thicker, translucent) = which stroke this is
+    # A wider translucent stroke keeps the guide color visible under the ink.
     if hints:
         under = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         du = ImageDraw.Draw(under)
@@ -131,11 +126,11 @@ def doodle_image(drawing: QD, w: int, h: int, ink=settings.INK, width: float = 3
         for s in strokes:
             _draw_stroke(du, s, tuple(tint) + (90,), wpx * 3)
         img.alpha_composite(under.filter(ImageFilter.GaussianBlur(ss * 1.5)))
-    # 2) ink lines (two passes, slightly offset = hand-drawn feel)
+    # Offset the second ink pass slightly.
     for s in strokes:
         _draw_stroke(d, _jitter(s, 0.5 * ss, rng), tuple(ink) + (255,), wpx)
         _draw_stroke(d, _jitter(s, 0.9 * ss, rng), tuple(ink) + (120,), wpx * 0.5)
-    # 3) start numbers (kept apart from each other) + end arrows
+    # Number the start of each stroke and mark its end with an arrow.
     if hints:
         r = min(W, H) * 0.055
         f = pil_font(int(r * 1.55), title=True)
@@ -160,7 +155,7 @@ def doodle_image(drawing: QD, w: int, h: int, ink=settings.INK, width: float = 3
 
 
 def _label_pos(s, r, placed, W, H):
-    """Place the number circle "behind" the start point (opposite the stroke direction); if taken, rotate around the start point to find a free spot."""
+    """Try behind the stroke first, then rotate the number until it clears nearby labels."""
     x, y = s[0]
     j = 1
     while j < len(s) - 1 and math.hypot(s[j][0] - x, s[j][1] - y) < r:

@@ -26,10 +26,10 @@ python -m venv .venv
 macOS / Linux
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # 已建好可跳过 / skip if already set up
-.venv/bin/python main.py                                              # 开始游戏 / start the game
-.venv/bin/python -m unittest discover tests                           # 运行测试 / run the tests
-.venv/bin/python tools/download_quickdraw.py                          # 重新下载数据集 / re-download the dataset
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt  # First-time setup
+.venv/bin/python main.py
+.venv/bin/python -m unittest discover tests
+.venv/bin/python tools/download_quickdraw.py  # Restore missing stroke files
 ```
 
 首次启动会生成识别模板和手绘素材（约 10 秒），之后读取 `data/cache/`。
@@ -41,7 +41,7 @@ The first launch builds the recognition templates and hand-drawn art (about 10 s
 ## 2. 文件夹结构 · Folder structure
 
 ```
-Python_Game_Update/
+./
 ├── main.py                     入口 / entry point
 ├── requirements.txt            依赖 / dependencies (pygame, numpy, pillow)
 ├── config/
@@ -63,14 +63,15 @@ Python_Game_Update/
 │   │   ├── status.py             潮湿 / 寒冷 / 烧伤 / 麻痹 / 眩晕 / 冻结 / Wet, Chill, Burn, Paralyze, Stun, Freeze
 │   │   └── entities.py           玩家、雪人、怪物 / player, snowman, enemies
 │   ├── map/generator.py        分支地图生成 / branching map generation
-│   ├── recognition/            手绘识别（预留给你的模型）/ doodle recognition (reserved for your model)
+│   ├── recognition/            手绘识别 / drawing recognition
 │   │   ├── base.py               Drawing / RecognitionResult / Recognizer 接口 / interfaces
 │   │   ├── preprocess.py         笔画 → Quick, Draw! 格式 → 28×28 位图 / strokes → Quick, Draw! format → 28×28 bitmap
-│   │   ├── template_knn.py       占位识别器：模板匹配 kNN / placeholder recognizer: template-matching kNN
+│   │   ├── template_knn.py       备用识别器 / kNN template matching
+│   │   ├── scribbles.py          涂鸦拒识样本 / scribble samples for rejection
 │   │   └── __init__.py           get_recognizer()
 │   ├── drawing/
 │   │   ├── quality.py            形似 / 笔法 / 构图 三项评分 / Likeness / Fluency / Composition grading
-│   │   └── reference.py          为每个类别挑一幅典型涂鸦 / picks a typical doodle per category
+│   │   └── reference.py          涂鸦示范和回旋镖的一笔轮廓 / reference doodles and the one-stroke boomerang
 │   ├── render/                 程序生成的美术（墨线 + 水彩）/ procedural art (ink + watercolor)
 │   ├── ui/                     按钮、提示框、血条、顶栏 / buttons, tooltips, HP bars, top bar
 │   └── scenes/                 所有界面 / all screens
@@ -81,7 +82,8 @@ Python_Game_Update/
 │       ├── misc_scenes.py        奖励、休息、商店、宝箱、事件、结算 / rewards, rest, shop, chest, events, results
 │       └── overlays.py           牌组、暂停菜单、规则说明 / deck, pause menu, rules help
 ├── models/
-│   ├── my_model.py             ← 在这里接入你的模型 / plug your model in here (see models/README.md)
+│   ├── my_model.py             游戏识别接口 / CNN adapter for the game
+│   ├── numpy_cnn.py            NumPy 推理 / NumPy inference
 │   └── weights/                权重文件 / model weights
 ├── data/
 │   ├── quickdraw/simplified/   笔画子集（游戏必需）/ stroke subset (required by the game)
@@ -92,7 +94,9 @@ Python_Game_Update/
 │   └── export/                 导出的卡牌 / 角色 / 怪物 PNG / exported PNGs of cards, characters, enemies
 ├── tools/
 │   ├── download_quickdraw.py   下载数据集 / download the dataset
-│   └── export_cards.py         导出卡牌图片 / export card images
+│   ├── export_cards.py         导出卡牌图片 / export card images
+│   ├── train_model.py          模型训练和导出 / training and export
+│   └── train_windows.py        训练与断点续训 / training and checkpoint recovery
 └── tests/                      规则、遗物、地图、识别测试 / rules, relics, map, recognition tests
 ```
 
@@ -133,9 +137,9 @@ Python_Game_Update/
 **改卡牌伤害 / Change card damage**
 
 ```python
-"sword":  dict(cost=1, hits=(20,)),          # 一次 20 伤害 / one hit of 20
-"rifle":  dict(cost=1, hits=(7, 7, 7, 7)),   # 4 段各 7 / 4 hits of 7 (keep every hit the same: the card text shows the first)
-"boomerang": dict(cost=1, hits=(8,), delayed=(12,), chances={"stun": 0.20}),  # 现在 8，下回合 12，20% 眩晕
+"sword":  dict(cost=1, hits=(10,)),          # One hit for 10 damage
+"rifle":  dict(cost=1, hits=(3, 3, 3, 3)),   # All hits must match the first value shown on the card.
+"boomerang": dict(cost=1, hits=(4,), delayed=(6,), chances={"stun": 0.20}),  # 4 now, 6 next turn, 20% stun chance
 ```
 
 `chances` 里 `1.0` = 必定触发；可用的状态有 `burn`、`stun`、`paralyze`、`wet`。
@@ -144,10 +148,10 @@ In `chances`, `1.0` means always; available statuses are `burn`, `stun`, `paraly
 **改怪物 / Change an enemy**
 
 ```python
-"crab": dict(hp=72, armor=3, mode="cycle", pattern=(
-    attack(11, name="Pinch"),          # 攻击 11 / attack for 11
-    block(10, "Shell Up"),             # 格挡 10 / gain 10 Block
-    attack(8, name="Sweep"))),
+"crab": dict(hp=36, armor=2, mode="cycle", pattern=(
+    attack(6, name="Pinch"),           # Deal 6 damage
+    block(5, "Shell Up"),              # Gain 5 Block
+    attack(4, name="Sweep"))),
 ```
 
 行动写法 / action helpers: `attack(伤害 damage, hits=段数)`、`block(格挡)`、`buff(力量 Strength)`、`attack_block(伤害, 格挡)`。
@@ -172,25 +176,25 @@ Use the current baseline as a yardstick (3 AP and 5 cards per turn):
 
 | 项目 / Item | 当前值 / Current |
 |---|---|
-| 1 费攻击牌 / 1-AP attack | 12~20 伤害 / damage（Water 只有 6，因为它负责挂潮湿触发反应 / Water deals only 6 because it sets up reactions） |
-| 1 费防御牌 / 1-AP defense | 8~12 格挡 / Block |
-| 法师连招 Water → Lightning → Fire / Mage combo | 41 伤害 / damage（自动计算 / computed automatically） |
-| 玩家血量 / Player HP | 猎人 Hunter 60 · 法师 Mage 45 |
-| 普通怪 / Normal enemies | 40~84 HP，每次攻击 / per attack 4~13（多段 / some multi-hit） |
-| 精英 / Elites | 150~168 HP |
-| Boss | 300 HP，护甲 / armor 3 |
+| 1 费攻击牌 / 1-AP attack | 6~12 伤害 / damage（含多段和回程，Water 为 3 / includes multi-hit and return damage, Water deals 3） |
+| 1 费防御牌 / 1-AP defense | 4~6 格挡 / Block |
+| 法师连招 Water → Lightning → Fire / Mage combo | 20 伤害 / damage（无护甲、无绘画加成，不计后续灼烧 / no armor or drawing bonuses, excludes Burn） |
+| 玩家血量 / Player HP | 猎人 Hunter 30 · 法师 Mage 24 |
+| 普通怪 / Normal enemies | 20~42 HP，每段 / per hit 2~6（多段 / some multi-hit） |
+| 精英 / Elites | 75~82 HP |
+| Boss | 140 基础生命 / base HP，护甲 / armor 2 |
 | 一张商店卡 / One shop card | ≈ 3 场普通战斗的金币 / ≈ gold from 3 normal fights |
 
-**画画加成也会放大数值 / Drawing bonuses scale numbers too**：形似最高 ×1.30，笔法每段最多 +3，构图最多 +5 格挡（见 `LIKENESS_TIERS` 等）。平衡时要考虑“画得很好”和“画得一般”两种情况。
-Likeness goes up to ×1.30, Fluency up to +3 per hit, Composition up to +5 Block (see `LIKENESS_TIERS` etc.). Balance for both a great drawing and an average one.
+**画画加成也会放大数值 / Drawing bonuses scale numbers too**：形似最高 ×1.20，笔法每段最多 +2，构图最多 +2 格挡（见 `LIKENESS_TIERS` 等）。平衡时要考虑“画得很好”和“画得一般”两种情况。
+Likeness goes up to ×1.20, Fluency up to +2 per hit, Composition up to +2 Block (see `LIKENESS_TIERS` etc.). Balance for both a great drawing and an average one.
 
 ### 3.4 改完之后 · After changing numbers
 
 1. 运行游戏试玩 / Playtest: `.venv/bin/python main.py`
 2. 运行测试 / Run the tests: `.venv/bin/python -m unittest discover tests`
 
-**注意 / Note:** `tests/test_combat.py` 和 `tests/test_relics.py` 按设计文档检查具体数值（例如“剑打 20”）。如果你**有意**改了某个数值，对应的测试会失败，请把测试里的期望值一起改掉。
-`tests/test_combat.py` and `tests/test_relics.py` check the exact design-doc numbers (e.g. "Sword deals 20"). If you change a value **on purpose**, the matching test will fail; update the expected value in the test too.
+**注意 / Note:** `tests/test_combat.py` 和 `tests/test_relics.py` 按设计文档检查具体数值（例如“剑打 10”）。如果你**有意**改了某个数值，对应的测试会失败，请把测试里的期望值一起改掉。
+`tests/test_combat.py` and `tests/test_relics.py` check the exact design-doc numbers (e.g. "Sword deals 10"). If you change a value **on purpose**, the matching test will fail; update the expected value in the test too.
 
 ### 3.5 加一张新卡 · Adding a new card
 
@@ -206,7 +210,7 @@ The category must be one of Quick, Draw!'s 345 categories; pick one that doesn't
 
 ---
 
-## 4. 接入你的模型 · Plugging in your model
+## 4. 手绘识别 · Drawing recognition
 
 默认自动加载 CNN 权重，缺少权重时使用模板识别。第 22 类 `scribble` 用于识别随机涂鸦。战斗中识别为涂鸦、形似度低于 24% 或识别结果与所选手牌不符时，可以免费重画。遗物只有一次提交机会，识别类别匹配且评级达到 A 或 S 才能领取。详见 [识别模型](models/README.md) 和 [数据说明](data/README.md)。
 

@@ -1,4 +1,4 @@
-"""Progress of one run: character, HP, gold, deck, map, position, planned route, map doodles."""
+"""Track the deck, health, rewards and route for one run."""
 from __future__ import annotations
 
 import random
@@ -34,7 +34,6 @@ class RunState:
         self.relics: List[str] = []                   # relic ids owned (in order obtained)
         self._shop: Optional[Dict] = None             # shop stock (refreshed on each new floor)
 
-    # ---------------------------------------------------------- relics
     def has_relic(self, rid: str) -> bool:
         return rid in self.relics
 
@@ -43,16 +42,17 @@ class RunState:
             self.relics.append(rid)
 
     def roll_relic(self) -> Optional[str]:
-        """After a won battle: with chance RELIC_CHANCE, one relic not owned yet (at most one), otherwise None."""
+        """Roll for one unowned relic after a victory."""
         pool = [r.id for r in relics_for(self.character) if r.id not in self.relics]
         if not pool or self.rng.random() >= RELIC_CHANCE:
             return None
         return self.rng.choice(pool)
 
-    # ---------------------------------------------------------- shop (needs the Key relic)
     def shop_state(self) -> Dict:
-        """Shop stock for the current floor; refreshed on a new floor.
-        items = [[card id, price, sold, original price, on sale], ...]: regular cards + every shop-only card this character can buy, one random card on sale."""
+        """Keep stock, purchases and the discount fixed for the current floor.
+
+        Item fields are card ID, current price, sold flag, original price and sale flag.
+        """
         if self._shop is None or self._shop["floor"] != self.floor:
             items = [[cid, self.rng.randint(*B.SHOP_CARD_PRICE), False] for cid in self.card_choices(B.SHOP_CARD_COUNT)]
             items += [[c.id, c.price, False] for c in cards_of(self.character) if c.shop_only]   # shop cards are there on every floor
@@ -65,7 +65,6 @@ class RunState:
             self._shop = {"floor": self.floor, "removed": False, "healed": False, "items": items}
         return self._shop
 
-    # ---------------------------------------------------------- map
     @property
     def floor(self) -> int:
         return self.map.nodes[self.current].row
@@ -82,7 +81,7 @@ class RunState:
             self.planned = []
 
     def plan_to(self, nid: int) -> bool:
-        """Plan a route to nid (continuing from the current node or the end of the planned route). Clicking the planned end again undoes it."""
+        """Extend the route to nid, or undo the last step if nid is the endpoint."""
         if self.planned and self.planned[-1] == nid:
             self.planned.pop()
             return True
@@ -96,7 +95,6 @@ class RunState:
         self.planned += path[1:]
         return True
 
-    # ---------------------------------------------------------- battle
     def make_player(self) -> Player:
         return Player(self.cdef.name, self.hp, self.max_hp, self.character)
 
@@ -117,7 +115,6 @@ class RunState:
             dmg_scale = 1.0
         return enemies, hp_scale, dmg_scale
 
-    # ---------------------------------------------------------- rewards / events
     def card_choices(self, n: int = B.REWARD_CARD_CHOICES) -> List[str]:
         pool = [c.id for c in cards_of(self.character, include_shop=False)]
         return self.rng.sample(pool, min(n, len(pool)))
@@ -145,7 +142,7 @@ class RunState:
         return True
 
     def apply_event(self, effect: str, arg: int) -> Tuple[str, Optional[str]]:
-        """Resolve an event option; returns (result text, follow-up). Follow-up: None / 'remove_card' / 'fight'."""
+        """Return the outcome text and any follow-up action ('remove_card' or 'fight')."""
         if effect == "heal":
             return f"Healed {self.heal(arg)} HP.", None
         if effect == "max_hp":

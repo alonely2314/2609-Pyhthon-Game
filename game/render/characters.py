@@ -1,6 +1,6 @@
-"""The two procedurally drawn heroes: Hunter / Mage (same ink line + watercolor brush).
+"""Draw the Hunter and Mage on a 200x290 canvas.
 
-200x290 coordinate system, feet at (100, 272). Each variant has different ink jitter; cycling them gives the "boiling line" hand-drawn animation.
+Each frame varies the ink strokes but keeps the feet anchored at (100, 272).
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def _shadow(c: Canvas):
 
 def _face(c: Canvas, cx, cy, r, eye=(250, 240, 180), brim_y=None):
     c.ellipse(cx, cy, r, r * 1.02, fill=SKIN, width=2.0)
-    # shadow under the hat brim + glowing eyes: mysterious, and easier to read at small sizes
+    # Darken the brim so the eyes stay visible at small sizes.
     c.ellipse(cx, cy - r * 0.25, r * 0.95, r * 0.45, fill=(60, 46, 52), outline=None, alpha=150, wash=False)
     c.glow(cx - r * 0.36, cy - r * 0.12, r * 0.35, eye, 160)
     c.glow(cx + r * 0.36, cy - r * 0.12, r * 0.35, eye, 160)

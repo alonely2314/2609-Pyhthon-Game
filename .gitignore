@@ -8,4 +8,4 @@ __pycache__/
 data/cache/
 data/quickdraw/numpy_bitmap/
 models/weights/*
-!models/weights/.gitkeep
+!models/weights/doodle_cnn.npz

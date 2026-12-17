@@ -1,4 +1,4 @@
-"""Status descriptions (display only; logic in game/combat/status.py, numbers in config/balance.py)."""
+"""Display text for status effects implemented in game.combat.status."""
 from config import balance as B
 
 _CHILL_PCT = round((1 - B.CHILL_DAMAGE_MULT) * 100)

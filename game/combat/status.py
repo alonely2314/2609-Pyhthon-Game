@@ -1,13 +1,7 @@
-"""Statuses on a unit. Durations count in rounds and drop by 1 at the end of each round (player turn + enemy turn).
+"""Track status effects and immunity timers for one combatant.
 
-    wet       lasts WET_TURNS rounds, used to trigger reactions
-    chill     attack damage x CHILL_DAMAGE_MULT, lasts CHILL_TURNS rounds
-    burn      BURN_DAMAGE per stack per round, each stack lasts BURN_TURNS rounds, max BURN_MAX stacks (ticks at the start of the enemy turn)
-    paralyze  next action fails with chance PARALYZE_FAIL
-    stun      skips its next action, then immune to Stun for STUN_IMMUNE rounds
-    freeze    skips its next action, then immune to Freeze for FREEZE_IMMUNE rounds
-
-All numbers are in config/balance.py.
+Each Burn stack expires independently. Durations tick down at the end
+of the round, after all enemies have acted.
 """
 from __future__ import annotations
 
@@ -30,7 +24,6 @@ class Statuses:
         self.freeze_immune = 0
         self.strength = 0
 
-    # ---------------------------------------------------------- apply
     def add_wet(self):
         self.wet = WET_TURNS
 
@@ -57,12 +50,14 @@ class Statuses:
         self.paralyze = self.stun = self.freeze = False
         return had
 
-    # ---------------------------------------------------------- resolve
     def burn_damage(self) -> int:
         return self.burn_per * len(self.burn)
 
     def consume_skip(self) -> str:
-        """Called before an enemy acts: returns 'freeze' / 'stun' / '' and sets immunity (+1 because it drops by 1 at the end of this round)."""
+        """Consume Freeze before Stun.
+
+        Immunity includes this round because its timer ticks after the enemy phase.
+        """
         if self.freeze:
             self.freeze = False
             self.freeze_immune = FREEZE_IMMUNE + 1
@@ -80,9 +75,8 @@ class Statuses:
         self.stun_immune = max(0, self.stun_immune - 1)
         self.freeze_immune = max(0, self.freeze_immune - 1)
 
-    # ---------------------------------------------------------- display
     def badges(self) -> List[Tuple[str, int]]:
-        """List of (status key, value) for drawing the little icons."""
+        """Return the active status keys and their displayed values."""
         out = []
         if self.strength:
             out.append(("strength", self.strength))

@@ -1,7 +1,4 @@
-# players HP,
-#boss attack
-# healing and defence
-
+"""Standalone Streamlit prototype for timed drawing battles."""
 
 import streamlit as st
 from streamlit_drawable_canvas import st_canvas
@@ -18,14 +15,10 @@ LEVELS = {
 }
 
 
-#test function
 def calculate_damage(img, boss_name):
-    # Simulates AI returning a damage score between 20 and 50
+    # The prototype uses random damage in place of a drawing score.
     return random.randint(20, 50)
 
-
-
-# STATE INITIALIZATION 
 
 def init_state():
     if "screen" not in st.session_state:
@@ -42,7 +35,7 @@ def init_state():
         st.session_state.time_up = False
 
 
-def start_level(lvl):# just to remove repation of the same block and improve readability
+def start_level(lvl):
     st.session_state.level = lvl
     st.session_state.boss_hp[lvl] = LEVELS[lvl]["hp"]
     st.session_state.draw_count = 0
@@ -52,21 +45,15 @@ def start_level(lvl):# just to remove repation of the same block and improve rea
     st.rerun()
 
 
-
-# SCREEN 1: HOME
-
 def show_home():
     st.title("AI Sketch Game")
 
-    _, play, _ = st.columns([1, 2, 1])  # [1,2,1] means that 2 coulumn is twice size of other
+    _, play, _ = st.columns([1, 2, 1])
     with play:
         if st.button("Play", type="primary", use_container_width=True):
             st.session_state.screen = "level_select"
             st.rerun()
 
-
-
-# SCREEN 2: LEVEL SELECT
 
 def show_level_select():
     st.title("Select a Level")
@@ -74,9 +61,10 @@ def show_level_select():
     cols = st.columns(len(LEVELS))
     for i, lvl in enumerate(LEVELS):
         with cols[i]:
-            with st.container(border=True):  # creates a box for the level
+            with st.container(border=True):
                 st.subheader(f"Level {lvl}")
-                if st.button("Start", key=f"lvl_{lvl}", use_container_width=True):  # Without key, Streamlit gets confused because it sees three identical "Start" buttons and throws a Duplicate Element ID error
+                # Each Start button needs a distinct Streamlit key.
+                if st.button("Start", key=f"lvl_{lvl}", use_container_width=True):
                     start_level(lvl)
 
     st.divider()
@@ -85,9 +73,6 @@ def show_level_select():
         st.rerun()
 
 
-
-# SCREEN 3: PLAYING
-#
 @st.dialog("Time's Up!")
 def show_time_up_popup(boss_name):
     st.write(f"**{boss_name}** escaped! Better luck next time.")
@@ -101,9 +86,8 @@ def show_time_up_popup(boss_name):
             st.session_state.time_up = False
             st.session_state.screen = "level_select"
             st.rerun()
-#
 
-#
+
 @st.dialog("Victory!")
 def show_victory_popup(boss_name, draw_count, lvl):
     st.success(f"You defeated **{boss_name}** in **{draw_count}** drawings!", icon="⚔️")
@@ -120,10 +104,12 @@ def show_victory_popup(boss_name, draw_count, lvl):
         if st.button("Levels", use_container_width=True):
             st.session_state.screen = "level_select"
             st.rerun()
-#
 
-#
-@st.fragment(run_every=1)  # if dont use this your cooked , its like .sleep(1); isolated for only set_timer function insted of whole page
+
+# Refresh the countdown without rerunning the canvas.
+
+
+@st.fragment(run_every=1)
 def show_timer(limit_seconds, current_hp):
     if current_hp <= 0:
         return
@@ -138,12 +124,11 @@ def show_timer(limit_seconds, current_hp):
         if not st.session_state.time_up:
             st.session_state.time_up = True
             st.rerun(scope="app")
-#
 
-#
+
 def show_playing():
     lvl = st.session_state.level
-    boss = LEVELS[lvl]  # for clarity
+    boss = LEVELS[lvl]
 
     col_back, col_title = st.columns([1, 3])
     with col_back:
@@ -156,7 +141,6 @@ def show_playing():
     st.divider()
     left_col, right_col = st.columns(2)
 
-    # Canvas Region
     with left_col:
         stroke_width = st.slider("Brush size:", min_value=5, max_value=30, value=8)
 
@@ -167,8 +151,9 @@ def show_playing():
             height=280,
             width=280,
             drawing_mode="freedraw",
-            return_image_data=True,  # tells the canvas to send the actual pixels of your drawing back to Python (stored inside canvas_result.image_data).
-            key=f"canvas_{st.session_state.Start_time}_{st.session_state.draw_count}",  # Changing the key clears the canvas after every attack or retry
+            return_image_data=True,
+            # A new key clears the canvas after an attack or a retry.
+            key=f"canvas_{st.session_state.Start_time}_{st.session_state.draw_count}",
         )
 
         if st.button("Attack!", type="primary", disabled=st.session_state.time_up or st.session_state.boss_hp[lvl] == 0) and canvas_result.image_data is not None:
@@ -179,7 +164,6 @@ def show_playing():
             st.toast(f"Dealt {damage} damage!")
             st.rerun()
 
-    # The Boss
     with right_col:
         with st.container(border=True):
             st.subheader(f"Boss: {boss['name']}")
@@ -190,15 +174,11 @@ def show_playing():
             st.progress(hp_ratio, text=f"HP: {current_hp} / {boss['hp']}")
             st.write(f"Drawings used: **{st.session_state.draw_count}**")
             show_timer(boss["time"], current_hp)
-    #
     if current_hp == 0:
         show_victory_popup(boss["name"], st.session_state.draw_count, lvl)
     elif st.session_state.time_up:
         show_time_up_popup(boss["name"])
 
-#
-
-# MAIN 
 
 def main():
     init_state()

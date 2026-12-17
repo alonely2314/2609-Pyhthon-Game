@@ -1,6 +1,6 @@
-"""Random events for "?" map nodes. Each option = (button text, effect key, argument). Effects are resolved in game/run_state.py.
+"""Choices for unknown map nodes.
 
-Numbers are set in the "random events" section of config/balance.py.
+Each option pairs a button label with an effect key and argument for RunState.
 """
 from config import balance as B
 
