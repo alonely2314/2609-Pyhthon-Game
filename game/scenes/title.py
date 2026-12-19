@@ -121,14 +121,15 @@ class LoadingScene(Scene):
     """Load the recognizer and artwork one step per frame so progress stays visible."""
     def __init__(self, app):
         super().__init__(app)
-        from game.data.cards import CARD_CATEGORIES, CARDS
+        from game.data.cards import CARDS
         from game.data.enemies import ENEMIES
         from game.drawing.reference import get_reference
         from game.recognition import get_recognizer
         self.steps = [("Preparing the recognizer", get_recognizer), ("Painting the cave", lambda: ASSETS.bg("cave")),
                       ("Painting the battlefield", lambda: ASSETS.bg("battle"))]
-        for c in CARD_CATEGORIES:
-            self.steps.append((f"Picking reference doodle · {c}", lambda c=c: get_reference(c)))
+        draw_words = {card.category: card.draw_word for card in CARDS.values()}
+        for category, word in sorted(draw_words.items()):
+            self.steps.append((f"Picking reference doodle · {word}", lambda c=category: get_reference(c)))
         for e in ENEMIES.values():
             self.steps.append((f"Summoning monster · {e.name}", lambda c=e.category: get_reference(c, "monster")))
         self.steps.append(("Summoning monster · Snowman", lambda: get_reference("snowman", "monster")))

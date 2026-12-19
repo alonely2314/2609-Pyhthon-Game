@@ -487,8 +487,9 @@ class QualityPopup(Scene):
         elif cat:
             draw_text(surf, "Relic" if rel else "The model sees", (rx, ty), 18, settings.INK_SOFT)
             nr = draw_text(surf, f"{name}", (rx, ty + 26), 44, settings.INK, title=True)
-            if cat.casefold() != name.casefold():
-                draw_text(surf, cat, (nr.right + 10, ty + 48), 18, settings.INK_SOFT)
+            draw_word = d.draw_word if d else cat
+            if draw_word.casefold() != name.casefold():
+                draw_text(surf, draw_word, (nr.right + 10, ty + 48), 18, settings.INK_SOFT)
             draw_text(surf, f"Similarity {int(v.similarity * 100)}%", (rx, ty + 86), 22, settings.TEAL_DARK, title=True)
             if rel:
                 txt = f"Needs a match and A or S  ·  Guess: {_name(v.result.top) if v.result.top else 'Unknown'}"

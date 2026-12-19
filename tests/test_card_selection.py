@@ -9,7 +9,8 @@ from game.drawing.quality import Quality
 from game.recognition import Drawing, RecognitionResult
 from game.run_state import RunState
 from game.scenes.battle_scene import BattleScene
-from game.scenes.drawing_pad import QualityPopup, judge
+from game.scenes.drawing_pad import DrawingPad, QualityPopup, judge
+from game.scenes.title import LoadingScene
 
 
 class CardSelectionTests(unittest.TestCase):
@@ -77,6 +78,15 @@ class CardSelectionTests(unittest.TestCase):
         self.assertEqual(v.status, "ok")
         self.assertTrue(self.scene.cast(v.card_id, v.quality, v.chosen))
         self.assertEqual(self.battle.hand, [self.sword, self.shield])
+
+    def test_shield_prompts_use_shield_but_load_wheel_reference(self):
+        pad = DrawingPad(self.app, self.scene, self.shield)
+        self.assertEqual(pad.title(), "Draw: shield")
+        self.assertEqual(pad.category, "wheel")
+        with patch("game.drawing.reference.get_reference") as get_reference:
+            steps = dict(LoadingScene(self.app).steps)
+            steps["Picking reference doodle · shield"]()
+            get_reference.assert_called_once_with("wheel")
 
     def test_shield_matches_wheel_and_free_draw_can_still_play_sword(self):
         v = self.verdict(self.shield, "wheel")

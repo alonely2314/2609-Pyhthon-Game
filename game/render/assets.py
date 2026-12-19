@@ -56,6 +56,8 @@ class Assets:
     def card(self, card_id: str, w: int = 130) -> pygame.Surface:
         card = CARDS[card_id]
         key = f"card:{card_id}:{w}:{card.desc}" + OUTLINE_REVISIONS.get(card.category, "")
+        if card.draw_word != card.category:
+            key += f":draw={card.draw_word}"
         return self._get(("card", card_id, w), lambda: pil_to_surface(
             _disk(key, lambda: card_view.card_image(card_id, w))))
 

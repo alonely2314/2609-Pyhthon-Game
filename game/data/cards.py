@@ -5,7 +5,7 @@ engine resolves the effects when the player confirms the drawing.
 """
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from config import balance as B
 
@@ -66,10 +66,10 @@ def _desc_fields(s: dict) -> dict:
 
 
 def _add(id: str, name: str, owner: str, category: str, kind: str, element: str,
-         desc: str, tips: Tuple[str, ...], **flags):
+         desc: str, tips: Tuple[str, ...], *, draw_word: Optional[str] = None, **flags):
     s = B.CARDS[id]
     CARDS[id] = CardDef(
-        id, name, owner, category, category, s["cost"], kind, element,
+        id, name, owner, category, draw_word or category, s["cost"], kind, element,
         hits=tuple(s.get("hits", ())), delayed=tuple(s.get("delayed", ())),
         block=s.get("block", 0), block_carry=s.get("block_carry", 0.0), summon_hp=s.get("summon_hp", 0),
         chances=dict(s.get("chances", {})), gain_ap=s.get("gain_ap", 0), draw=s.get("draw", 0),
@@ -95,7 +95,8 @@ _add("cannon", "Cannon", "hunter", "cannon", "attack", "blast",
      aoe=True, once_per_turn=True)
 _add("wheel", "Shield", "hunter", "wheel", "defend", "shield",
      "Gain {block} Block.\nKeep {keep} next turn.",
-     ("One big circle", "A small circle in the center", "Spokes from the center outward"))
+     ("Draw a round shield", "Add an inner ring", "Cross four lines at the center"),
+     draw_word="shield")
 
 # Mage
 _add("fire", "Fire", "mage", "campfire", "attack", "fire",

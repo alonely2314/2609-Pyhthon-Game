@@ -5,6 +5,8 @@ training_runs/
 __pycache__/
 *.pyc
 .DS_Store
+/assets/export/
+/output/presentations/
 data/cache/
 data/quickdraw/numpy_bitmap/
 models/weights/*
